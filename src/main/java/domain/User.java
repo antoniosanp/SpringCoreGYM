@@ -9,6 +9,9 @@ public class User {
     private String password;
     private Boolean isActive;
 
+    public User() {
+    }
+
     public User(Long id, String firstName, String lastName, String userName, String password, Boolean isActive) {
         this.id = id;
         this.firstName = firstName;
@@ -18,7 +21,11 @@ public class User {
         this.isActive = isActive;
     }
 
-    //setters
+    // setters
+    public void setId(Long id) {
+        this.id = id;
+    }
+
     public void setFirstName(String firstName) {
         this.firstName = firstName;
     }
@@ -39,9 +46,7 @@ public class User {
         isActive = active;
     }
 
-
-    //getters
-
+    // getters
     public Long getId() {
         return id;
     }
@@ -64,5 +69,16 @@ public class User {
 
     public Boolean getActive() {
         return isActive;
+    }
+
+    @Override
+    public String toString() {
+        return "User{" +
+                "id=" + id +
+                ", firstName='" + firstName + '\'' +
+                ", lastName='" + lastName + '\'' +
+                ", userName='" + userName + '\'' +
+                ", isActive=" + isActive +
+                '}';
     }
 }

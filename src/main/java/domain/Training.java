@@ -4,45 +4,50 @@ import java.time.Duration;
 import java.time.LocalDate;
 
 public class Training {
-    private  Long id;
-    private Trainee trainee;
-    private Trainer trainer;
+    private Long id;
+    private Long traineeId;
+    private Long trainerId;
     private String name;
-    private  TrainingType trainingType;
+    private TrainingType trainingType;
     private LocalDate date;
     private Duration duration;
 
-    public Training(Long id, Trainee trainee, Trainer trainer, String name, TrainingType trainingType, LocalDate date, Duration duration) {
+    public Training() {
+    }
+
+    public Training(Long id, Long traineeId, Long trainerId, String name, TrainingType trainingType, LocalDate date, Duration duration) {
         this.id = id;
-        this.trainee = trainee;
-        this.trainer = trainer;
+        this.traineeId = traineeId;
+        this.trainerId = trainerId;
         this.name = name;
         this.trainingType = trainingType;
         this.date = date;
         this.duration = duration;
     }
 
-
-    //setters & getters
-
-
-    public Long getId(){
+    // setters & getters
+    public Long getId() {
         return id;
     }
-    public Trainee getTrainee() {
-        return trainee;
+
+    public void setId(Long id) {
+        this.id = id;
     }
 
-    public void setTrainee(Trainee trainee) {
-        this.trainee = trainee;
+    public Long getTraineeId() {
+        return traineeId;
     }
 
-    public Trainer getTrainer() {
-        return trainer;
+    public void setTraineeId(Long traineeId) {
+        this.traineeId = traineeId;
     }
 
-    public void setTrainer(Trainer trainer) {
-        this.trainer = trainer;
+    public Long getTrainerId() {
+        return trainerId;
+    }
+
+    public void setTrainerId(Long trainerId) {
+        this.trainerId = trainerId;
     }
 
     public String getName() {
@@ -75,5 +80,18 @@ public class Training {
 
     public void setDuration(Duration duration) {
         this.duration = duration;
+    }
+
+    @Override
+    public String toString() {
+        return "Training{" +
+                "id=" + id +
+                ", traineeId=" + traineeId +
+                ", trainerId=" + trainerId +
+                ", name='" + name + '\'' +
+                ", trainingType=" + trainingType +
+                ", date=" + date +
+                ", duration=" + duration +
+                '}';
     }
 }

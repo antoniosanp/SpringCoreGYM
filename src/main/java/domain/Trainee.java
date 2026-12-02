@@ -1,11 +1,13 @@
 package domain;
 
 import java.time.LocalDate;
-import java.util.Date;
 
-public class Trainee  extends  User{
+public class Trainee extends User {
     private LocalDate birthDate;
     private String address;
+
+    public Trainee() {
+    }
 
     public Trainee(Long id, String firstName, String lastName, String userName, String password, Boolean isActive, LocalDate birthDate, String address) {
         super(id, firstName, lastName, userName, password, isActive);
@@ -13,9 +15,7 @@ public class Trainee  extends  User{
         this.address = address;
     }
 
-    //setters & getters
-
-
+    // setters & getters
     public LocalDate getBirthDate() {
         return birthDate;
     }
@@ -30,5 +30,18 @@ public class Trainee  extends  User{
 
     public void setAddress(String address) {
         this.address = address;
+    }
+
+    @Override
+    public String toString() {
+        return "Trainee{" +
+                "id=" + getId() +
+                ", firstName='" + getFirstName() + '\'' +
+                ", lastName='" + getLastName() + '\'' +
+                ", userName='" + getUserName() + '\'' +
+                ", isActive=" + getActive() +
+                ", birthDate=" + birthDate +
+                ", address='" + address + '\'' +
+                '}';
     }
 }

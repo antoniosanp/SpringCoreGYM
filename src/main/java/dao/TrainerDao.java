@@ -1,15 +1,14 @@
 package dao;
 
 import domain.Trainer;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Repository;
 
-import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 @Repository
@@ -17,20 +16,11 @@ public class TrainerDao {
 
     private static final Logger log = LoggerFactory.getLogger(TrainerDao.class);
 
-    private Map<Long, Trainer> storage;
+    private EntityManager entityManager;
 
-    @Autowired
-    @Qualifier("trainerStorage")
-    public void setStorage(Map<Long, Trainer> storage) {
-        this.storage = storage;
-    }
-
-    // Calculates next sequential ID based on the maximum existing key
-    public Long calculateNextId() {
-        return storage.keySet().stream()
-                .mapToLong(Long::longValue)
-                .max()
-                .orElse(0L) + 1L;
+    @PersistenceContext
+    public void setEntityManager(EntityManager entityManager) {
+        this.entityManager = entityManager;
     }
 
     public Trainer save(Trainer trainer) {
@@ -38,18 +28,66 @@ public class TrainerDao {
             throw new IllegalArgumentException("Trainer cannot be null");
         }
         if (trainer.getId() == null) {
-            trainer.setId(calculateNextId());
+            entityManager.persist(trainer);
+            log.debug("Persisted new trainer with id={}", trainer.getId());
+            return trainer;
         }
-        storage.put(trainer.getId(), trainer);
-        log.debug("Saved trainer in storage with id={}", trainer.getId());
-        return trainer;
+        Trainer merged = entityManager.merge(trainer);
+        log.debug("Merged trainer with id={}", merged.getId());
+        return merged;
     }
 
     public Optional<Trainer> findById(Long id) {
-        return Optional.ofNullable(storage.get(id));
+        log.debug("Finding trainer by id={}", id);
+        return Optional.ofNullable(entityManager.find(Trainer.class, id));
     }
 
-    public List<Trainer> findAll() {
-        return new ArrayList<>(storage.values());
+    public Optional<Trainer> findByUsername(String username) {
+        log.debug("Finding trainer by username={}", username);
+        return entityManager.createQuery(
+                        "SELECT DISTINCT t FROM Trainer t " +
+                                "JOIN FETCH t.user " +
+                                "JOIN FETCH t.specialization " +
+                                "LEFT JOIN FETCH t.trainees tn " +
+                                "LEFT JOIN FETCH tn.user " +
+                                "WHERE t.user.username = :username",
+                        Trainer.class)
+                .setParameter("username", username)
+                .getResultStream()
+                .findFirst();
+    }
+
+    public List<Trainer> findByUsernames(Collection<String> usernames) {
+        if (usernames == null || usernames.isEmpty()) {
+            return List.of();
+        }
+        log.debug("Finding trainers by usernames count={}", usernames.size());
+        return entityManager.createQuery(
+                        "SELECT DISTINCT t FROM Trainer t " +
+                                "JOIN FETCH t.user " +
+                                "JOIN FETCH t.specialization " +
+                                "WHERE t.user.username IN :usernames",
+                        Trainer.class)
+                .setParameter("usernames", usernames)
+                .getResultList();
+    }
+
+    public List<Trainer> findUnassignedByTraineeUsername(String traineeUsername) {
+        log.debug("Finding active trainers not assigned to trainee username={}", traineeUsername);
+        return entityManager.createQuery(
+                        "SELECT tr FROM Trainer tr " +
+                                "JOIN FETCH tr.user u " +
+                                "JOIN FETCH tr.specialization " +
+                                "WHERE u.isActive = true " +
+                                "AND NOT EXISTS (" +
+                                "    SELECT 1 FROM Trainee tn " +
+                                "    JOIN tn.trainers assigned " +
+                                "    WHERE tn.user.username = :traineeUsername " +
+                                "    AND assigned.id = tr.id" +
+                                ") " +
+                                "ORDER BY tr.id ASC",
+                        Trainer.class)
+                .setParameter("traineeUsername", traineeUsername)
+                .getResultList();
     }
 }

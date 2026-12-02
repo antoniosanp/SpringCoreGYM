@@ -36,7 +36,8 @@ public class TrainingTypeDao {
                         "SELECT tt FROM TrainingType tt WHERE LOWER(tt.trainingTypeName) = LOWER(:name)",
                         TrainingType.class)
                 .setParameter("name", name.trim())
-                .getResultStream()
+                .getResultList()
+                .stream()
                 .findFirst();
     }
 

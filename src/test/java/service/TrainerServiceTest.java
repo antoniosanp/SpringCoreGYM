@@ -186,6 +186,45 @@ class TrainerServiceTest {
         verify(authService).authenticateTrainee("John.Smith", "pass123456");
     }
 
+    @Test
+    void createAndUpdateAndChangePassword_shouldValidateEdgeCases() {
+        assertThrows(ValidationException.class, () -> trainerService.create(null, "FITNESS"));
+        assertThrows(ValidationException.class, () ->
+                trainerService.create(new Trainer(null, null, new User(null, "", "Brown", null, null, true)), "FITNESS"));
+
+        assertThrows(ValidationException.class,
+                () -> trainerService.changePassword("Michael.Brown", "pass123456", " "));
+        assertThrows(ValidationException.class,
+                () -> trainerService.update("Michael.Brown", "pass123456", null, null));
+
+        Trainer existing = buildTrainer(1L, "Michael.Brown", "pass123456", true);
+        when(trainerDao.findByUsername("Michael.Brown")).thenReturn(Optional.of(existing));
+        when(trainerDao.save(existing)).thenReturn(existing);
+
+        // Update keeping existing specialization when specializationName is null
+        Trainer updated = trainerService.update(
+                "Michael.Brown", "pass123456",
+                new Trainer(null, null, new User(null, "Mike", "Brown", null, null, true)),
+                null
+        );
+        assertEquals("FITNESS", updated.getSpecialization().getTrainingTypeName());
+
+        // Blank specialization on update throws ValidationException
+        assertThrows(ValidationException.class, () -> trainerService.update(
+                "Michael.Brown", "pass123456",
+                new Trainer(null, null, new User(null, "Mike", "Brown", null, null, true)),
+                " "
+        ));
+
+        // Unknown specialization on update throws EntityNotFoundException
+        when(trainingTypeDao.findByName("INVALID")).thenReturn(Optional.empty());
+        assertThrows(EntityNotFoundException.class, () -> trainerService.update(
+                "Michael.Brown", "pass123456",
+                new Trainer(null, null, new User(null, "Mike", "Brown", null, null, true)),
+                "INVALID"
+        ));
+    }
+
     private Trainer buildTrainer(Long id, String username, String password, boolean active) {
         User user = new User(id, "Michael", "Brown", username, password, active);
         return new Trainer(id, new TrainingType(1L, "FITNESS"), user);

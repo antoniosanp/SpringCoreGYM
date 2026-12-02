@@ -53,7 +53,8 @@ public class TrainerDao {
                                 "WHERE t.user.username = :username",
                         Trainer.class)
                 .setParameter("username", username)
-                .getResultStream()
+                .getResultList()
+                .stream()
                 .findFirst();
     }
 

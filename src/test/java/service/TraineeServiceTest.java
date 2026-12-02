@@ -229,6 +229,34 @@ class TraineeServiceTest {
                 traineeService.updateTrainersList("John.Smith", "pass123456", null));
     }
 
+    @Test
+    void updateTrainersList_shouldClearAllTrainersWhenListIsEmpty() {
+        Trainee existing = buildTrainee(1L, "John.Smith", "pass123456", true);
+        existing.getTrainers().add(buildTrainer(1L, "Mike.Brown"));
+        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
+        when(trainerDao.findByUsernames(Set.of())).thenReturn(List.of());
+        when(traineeDao.save(existing)).thenReturn(existing);
+
+        Trainee updated = traineeService.updateTrainersList("John.Smith", "pass123456", List.of());
+
+        assertTrue(updated.getTrainers().isEmpty());
+        verify(traineeDao).save(existing);
+    }
+
+    @Test
+    void updateAndSelectAndDelete_shouldHandleNullPayloadsAndMissingTrainee() {
+        assertThrows(ValidationException.class,
+                () -> traineeService.update("John.Smith", "pass123456", null));
+        assertThrows(ValidationException.class,
+                () -> traineeService.update("John.Smith", "pass123456", new Trainee(null, null, null, null)));
+
+        when(traineeDao.findByUsername("Missing.User")).thenReturn(Optional.empty());
+        assertThrows(EntityNotFoundException.class,
+                () -> traineeService.selectByUsername("Missing.User", "pass123456"));
+        assertThrows(EntityNotFoundException.class,
+                () -> traineeService.deleteByUsername("Missing.User", "pass123456"));
+    }
+
     private Trainee buildTrainee(Long id, String username, String password, boolean active) {
         User user = new User(id, "John", "Smith", username, password, active);
         return new Trainee(id, LocalDate.of(1998, 5, 15), "123 Main St", user);

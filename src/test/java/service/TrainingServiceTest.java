@@ -155,6 +155,53 @@ class TrainingServiceTest {
     }
 
     @Test
+    void addTraining_shouldValidateBlankUsernamesAndMissingTrainerOrType() {
+        assertThrows(ValidationException.class, () ->
+                trainingService.addTraining("John.Smith", "pass123456", " ", "Michael.Brown",
+                        "Session", "FITNESS", LocalDate.now(), 30));
+        assertThrows(ValidationException.class, () ->
+                trainingService.addTraining("John.Smith", "pass123456", "John.Smith", " ",
+                        "Session", "FITNESS", LocalDate.now(), 30));
+        assertThrows(ValidationException.class, () ->
+                trainingService.addTraining("John.Smith", "pass123456", "John.Smith", "Michael.Brown",
+                        "Session", " ", LocalDate.now(), 30));
+
+        Trainee trainee = buildTrainee(1L, "John.Smith");
+        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(trainee));
+        when(trainerDao.findByUsername("Missing.Trainer")).thenReturn(Optional.empty());
+
+        assertThrows(EntityNotFoundException.class, () ->
+                trainingService.addTraining("John.Smith", "pass123456", "John.Smith", "Missing.Trainer",
+                        "Session", "FITNESS", LocalDate.now(), 30));
+
+        Trainer trainer = buildTrainer(1L, "Michael.Brown");
+        when(trainerDao.findByUsername("Michael.Brown")).thenReturn(Optional.of(trainer));
+        when(trainingTypeDao.findByName("UNKNOWN")).thenReturn(Optional.empty());
+
+        assertThrows(EntityNotFoundException.class, () ->
+                trainingService.addTraining("John.Smith", "pass123456", "John.Smith", "Michael.Brown",
+                        "Session", "UNKNOWN", LocalDate.now(), 30));
+    }
+
+    @Test
+    void addTraining_shouldNotResaveTraineeWhenTrainerAlreadyAssigned() {
+        Trainee trainee = buildTrainee(1L, "John.Smith");
+        Trainer trainer = buildTrainer(1L, "Michael.Brown");
+        trainee.getTrainers().add(trainer);
+        TrainingType fitness = new TrainingType(1L, "FITNESS");
+
+        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(trainee));
+        when(trainerDao.findByUsername("Michael.Brown")).thenReturn(Optional.of(trainer));
+        when(trainingTypeDao.findByName("FITNESS")).thenReturn(Optional.of(fitness));
+        when(trainingDao.save(any(Training.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        trainingService.addTraining("John.Smith", "pass123456", "John.Smith", "Michael.Brown",
+                "Cardio", "FITNESS", LocalDate.of(2026, 4, 2), 40);
+
+        verify(traineeDao, never()).save(any());
+    }
+
+    @Test
     void getTraineeTrainings_shouldAuthenticateTraineeAndDelegateToCriteriaQuery() {
         LocalDate from = LocalDate.of(2026, 1, 1);
         LocalDate to = LocalDate.of(2026, 12, 31);

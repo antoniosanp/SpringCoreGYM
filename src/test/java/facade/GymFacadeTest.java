@@ -4,6 +4,7 @@ import domain.Trainee;
 import domain.Trainer;
 import domain.Training;
 import domain.TrainingType;
+import domain.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -13,10 +14,8 @@ import service.TraineeService;
 import service.TrainerService;
 import service.TrainingService;
 
-import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -37,45 +36,68 @@ class GymFacadeTest {
 
     @BeforeEach
     void setUp() {
-        // Verifies constructor-based injection of all three services
         gymFacade = new GymFacade(traineeService, trainerService, trainingService);
     }
 
     @Test
-    void facade_shouldDelegateAllOperationsToUnderlyingServices() {
-        Trainee trainee = new Trainee(1L, "John", "Smith", "John.Smith", "pass123456", true,
-                LocalDate.of(2000, 1, 1), "123 Main St");
+    void facade_shouldDelegateAll18OperationsToUnderlyingServices() {
+        Trainee trainee = new Trainee(1L, LocalDate.of(2000, 1, 1), "123 Main St",
+                new User(1L, "John", "Smith", "John.Smith", "pass123456", true));
+        Trainer trainer = new Trainer(1L, new TrainingType(1L, "FITNESS"),
+                new User(2L, "Michael", "Brown", "Michael.Brown", "pass654321", true));
+        Training training = new Training(1L, trainee, trainer, "Strength",
+                new TrainingType(1L, "FITNESS"), LocalDate.of(2026, 3, 15), 60);
+
+        when(trainerService.create(trainer, "FITNESS")).thenReturn(trainer);
         when(traineeService.create(trainee)).thenReturn(trainee);
-        when(traineeService.update(trainee)).thenReturn(trainee);
-        when(traineeService.selectById(1L)).thenReturn(Optional.of(trainee));
-        when(traineeService.selectAll()).thenReturn(List.of(trainee));
-        when(traineeService.delete(1L)).thenReturn(true);
+        when(traineeService.matchCredentials("John.Smith", "pass123456")).thenReturn(true);
+        when(trainerService.matchCredentials("Michael.Brown", "pass654321")).thenReturn(true);
+        when(trainerService.selectByUsername("Michael.Brown", "pass654321")).thenReturn(trainer);
+        when(traineeService.selectByUsername("John.Smith", "pass123456")).thenReturn(trainee);
+        when(trainerService.update("Michael.Brown", "pass654321", trainer, "FITNESS")).thenReturn(trainer);
+        when(traineeService.update("John.Smith", "pass123456", trainee)).thenReturn(trainee);
+        when(traineeService.activate("John.Smith", "pass123456")).thenReturn(trainee);
+        when(traineeService.deactivate("John.Smith", "pass123456")).thenReturn(trainee);
+        when(trainerService.activate("Michael.Brown", "pass654321")).thenReturn(trainer);
+        when(trainerService.deactivate("Michael.Brown", "pass654321")).thenReturn(trainer);
+        when(trainingService.getTraineeTrainings("John.Smith", "pass123456", null, null, null, null))
+                .thenReturn(List.of(training));
+        when(trainingService.getTrainerTrainings("Michael.Brown", "pass654321", null, null, null))
+                .thenReturn(List.of(training));
+        when(trainingService.addTraining("John.Smith", "pass123456", "John.Smith", "Michael.Brown",
+                "Strength", "FITNESS", LocalDate.of(2026, 3, 15), 60)).thenReturn(training);
+        when(trainerService.getUnassignedTrainers("John.Smith", "pass123456")).thenReturn(List.of(trainer));
+        when(traineeService.updateTrainersList("John.Smith", "pass123456", List.of("Michael.Brown")))
+                .thenReturn(trainee);
 
+        assertEquals(trainer, gymFacade.createTrainer(trainer, "FITNESS"));
         assertEquals(trainee, gymFacade.createTrainee(trainee));
-        assertEquals(trainee, gymFacade.updateTrainee(trainee));
-        assertTrue(gymFacade.selectTraineeById(1L).isPresent());
-        assertEquals(1, gymFacade.selectAllTrainees().size());
-        assertTrue(gymFacade.deleteTrainee(1L));
+        assertTrue(gymFacade.matchTraineeCredentials("John.Smith", "pass123456"));
+        assertTrue(gymFacade.matchTrainerCredentials("Michael.Brown", "pass654321"));
+        assertEquals(trainer, gymFacade.selectTrainerByUsername("Michael.Brown", "pass654321"));
+        assertEquals(trainee, gymFacade.selectTraineeByUsername("John.Smith", "pass123456"));
 
-        Trainer trainer = new Trainer(1L, "Michael", "Brown", "Michael.Brown", "pass123456", true, TrainingType.FITNESS);
-        when(trainerService.create(trainer)).thenReturn(trainer);
-        when(trainerService.update(trainer)).thenReturn(trainer);
-        when(trainerService.selectById(1L)).thenReturn(Optional.of(trainer));
-        when(trainerService.selectAll()).thenReturn(List.of(trainer));
+        gymFacade.changeTraineePassword("John.Smith", "pass123456", "newPass123");
+        verify(traineeService).changePassword("John.Smith", "pass123456", "newPass123");
 
-        assertEquals(trainer, gymFacade.createTrainer(trainer));
-        assertEquals(trainer, gymFacade.updateTrainer(trainer));
-        assertTrue(gymFacade.selectTrainerById(1L).isPresent());
-        assertEquals(1, gymFacade.selectAllTrainers().size());
+        gymFacade.changeTrainerPassword("Michael.Brown", "pass654321", "newPass456");
+        verify(trainerService).changePassword("Michael.Brown", "pass654321", "newPass456");
 
-        Training training = new Training(1L, 1L, 1L, "Strength Session", TrainingType.RESISTANCE,
-                LocalDate.of(2026, 3, 15), Duration.ofHours(1));
-        when(trainingService.create(training)).thenReturn(training);
-        when(trainingService.selectById(1L)).thenReturn(Optional.of(training));
-        when(trainingService.selectAll()).thenReturn(List.of(training));
+        assertEquals(trainer, gymFacade.updateTrainer("Michael.Brown", "pass654321", trainer, "FITNESS"));
+        assertEquals(trainee, gymFacade.updateTrainee("John.Smith", "pass123456", trainee));
+        assertEquals(trainee, gymFacade.activateTrainee("John.Smith", "pass123456"));
+        assertEquals(trainee, gymFacade.deactivateTrainee("John.Smith", "pass123456"));
+        assertEquals(trainer, gymFacade.activateTrainer("Michael.Brown", "pass654321"));
+        assertEquals(trainer, gymFacade.deactivateTrainer("Michael.Brown", "pass654321"));
 
-        assertEquals(training, gymFacade.createTraining(training));
-        assertTrue(gymFacade.selectTrainingById(1L).isPresent());
-        assertEquals(1, gymFacade.selectAllTrainings().size());
+        gymFacade.deleteTraineeByUsername("John.Smith", "pass123456");
+        verify(traineeService).deleteByUsername("John.Smith", "pass123456");
+
+        assertEquals(1, gymFacade.getTraineeTrainings("John.Smith", "pass123456", null, null, null, null).size());
+        assertEquals(1, gymFacade.getTrainerTrainings("Michael.Brown", "pass654321", null, null, null).size());
+        assertEquals(training, gymFacade.addTraining("John.Smith", "pass123456", "John.Smith", "Michael.Brown",
+                "Strength", "FITNESS", LocalDate.of(2026, 3, 15), 60));
+        assertEquals(1, gymFacade.getUnassignedTrainers("John.Smith", "pass123456").size());
+        assertEquals(trainee, gymFacade.updateTraineeTrainersList("John.Smith", "pass123456", List.of("Michael.Brown")));
     }
 }

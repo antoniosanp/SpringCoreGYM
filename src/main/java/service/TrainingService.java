@@ -1,20 +1,23 @@
 package service;
 
-import dao.TraineeDao;
-import dao.TrainerDao;
-import dao.TrainingDao;
-import dao.TrainingTypeDao;
 import domain.Trainee;
 import domain.Trainer;
 import domain.Training;
-import domain.TrainingType;
+import dto.request.AddTrainingRequest;
+import dto.response.TraineeTrainingResponse;
+import dto.response.TrainerTrainingResponse;
 import exception.EntityNotFoundException;
 import exception.ValidationException;
+import mapper.TrainingMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import repository.TraineeRepository;
+import repository.TrainerRepository;
+import repository.TrainingRepository;
+import repository.TrainingSpecifications;
 import validation.EntityValidator;
 
 import java.time.LocalDate;
@@ -25,115 +28,97 @@ public class TrainingService {
 
     private static final Logger log = LoggerFactory.getLogger(TrainingService.class);
 
-    private TrainingDao trainingDao;
-    private TraineeDao traineeDao;
-    private TrainerDao trainerDao;
-    private TrainingTypeDao trainingTypeDao;
-    private AuthService authService;
-    private EntityValidator entityValidator;
+    private final TrainingRepository trainingRepository;
+    private final TraineeRepository traineeRepository;
+    private final TrainerRepository trainerRepository;
+    private final TrainingMapper trainingMapper;
+    private final EntityValidator entityValidator;
 
-    @Autowired
-    public void setTrainingDao(TrainingDao trainingDao) {
-        this.trainingDao = trainingDao;
-    }
-
-    @Autowired
-    public void setTraineeDao(TraineeDao traineeDao) {
-        this.traineeDao = traineeDao;
-    }
-
-    @Autowired
-    public void setTrainerDao(TrainerDao trainerDao) {
-        this.trainerDao = trainerDao;
-    }
-
-    @Autowired
-    public void setTrainingTypeDao(TrainingTypeDao trainingTypeDao) {
-        this.trainingTypeDao = trainingTypeDao;
-    }
-
-    @Autowired
-    public void setAuthService(AuthService authService) {
-        this.authService = authService;
-    }
-
-    @Autowired
-    public void setEntityValidator(EntityValidator entityValidator) {
+    public TrainingService(
+            TrainingRepository trainingRepository,
+            TraineeRepository traineeRepository,
+            TrainerRepository trainerRepository,
+            TrainingMapper trainingMapper,
+            EntityValidator entityValidator
+    ) {
+        this.trainingRepository = trainingRepository;
+        this.traineeRepository = traineeRepository;
+        this.trainerRepository = trainerRepository;
+        this.trainingMapper = trainingMapper;
         this.entityValidator = entityValidator;
     }
 
     @Transactional
-    public Training addTraining(
-            String authUsername,
-            String authPassword,
-            String traineeUsername,
-            String trainerUsername,
-            String trainingName,
-            String trainingTypeName,
-            LocalDate trainingDate,
-            Integer trainingDuration
-    ) {
-        authService.authenticateUser(authUsername, authPassword);
-
-        if (traineeUsername == null || traineeUsername.isBlank()) {
-            throw new ValidationException("Trainee username is required");
-        }
-        if (trainerUsername == null || trainerUsername.isBlank()) {
-            throw new ValidationException("Trainer username is required");
-        }
-        if (trainingTypeName == null || trainingTypeName.isBlank()) {
-            throw new ValidationException("Training type name is required");
+    public void addTraining(AddTrainingRequest request) {
+        if (request == null) {
+            throw new ValidationException("Add training request cannot be null");
         }
 
-        Trainee trainee = traineeDao.findByUsername(traineeUsername)
-                .orElseThrow(() -> new EntityNotFoundException("Trainee not found: " + traineeUsername));
-        Trainer trainer = trainerDao.findByUsername(trainerUsername)
-                .orElseThrow(() -> new EntityNotFoundException("Trainer not found: " + trainerUsername));
-        TrainingType trainingType = trainingTypeDao.findByName(trainingTypeName)
-                .orElseThrow(() -> new EntityNotFoundException("TrainingType not found: " + trainingTypeName));
+        Trainee trainee = traineeRepository.findByUsername(request.traineeUsername())
+                .orElseThrow(() -> new EntityNotFoundException("Trainee not found: " + request.traineeUsername()));
+        Trainer trainer = trainerRepository.findByUsername(request.trainerUsername())
+                .orElseThrow(() -> new EntityNotFoundException("Trainer not found: " + request.trainerUsername()));
 
-        Training training = new Training(null, trainee, trainer, trainingName, trainingType, trainingDate, trainingDuration);
+        Training training = trainingMapper.toEntity(request, trainee, trainer);
         entityValidator.validate(training);
 
-        Training saved = trainingDao.save(training);
+        Training saved = trainingRepository.save(training);
         if (!trainee.getTrainers().contains(trainer)) {
             trainee.getTrainers().add(trainer);
-            traineeDao.save(trainee);
+            traineeRepository.save(trainee);
         }
 
-        log.info("Added Training: id={}, name={}, trainee={}, trainer={}",
-                saved.getId(), saved.getTrainingName(), traineeUsername, trainerUsername);
-        return saved;
+        log.info("Added Training: id={}, name={}, trainee={}, trainer={}, type={}",
+                saved.getId(), saved.getTrainingName(), request.traineeUsername(),
+                request.trainerUsername(), trainer.getSpecialization().getTrainingTypeName());
     }
 
     @Transactional(readOnly = true)
-    public List<Training> getTraineeTrainings(
+    public List<TraineeTrainingResponse> getTraineeTrainings(
             String traineeUsername,
-            String traineePassword,
-            LocalDate fromDate,
-            LocalDate toDate,
+            LocalDate periodFrom,
+            LocalDate periodTo,
             String trainerName,
-            String trainingTypeName
+            String trainingType
     ) {
-        authService.authenticateTrainee(traineeUsername, traineePassword);
-        log.info("Fetching trainings for Trainee username={}", traineeUsername);
-        return trainingDao.findByTraineeUsernameAndCriteria(
-                traineeUsername, fromDate, toDate, trainerName, trainingTypeName
+        validateDateRange(periodFrom, periodTo);
+        traineeRepository.findByUsername(traineeUsername)
+                .orElseThrow(() -> new EntityNotFoundException("Trainee not found: " + traineeUsername));
+
+        List<Training> trainings = trainingRepository.findAll(
+                TrainingSpecifications.forTrainee(traineeUsername, periodFrom, periodTo, trainerName, trainingType),
+                Sort.by(Sort.Direction.ASC, "trainingDate")
         );
+        log.info("Fetched {} trainings for Trainee username={}", trainings.size(), traineeUsername);
+        return trainings.stream()
+                .map(trainingMapper::toTraineeTrainingResponse)
+                .toList();
     }
 
     @Transactional(readOnly = true)
-    public List<Training> getTrainerTrainings(
+    public List<TrainerTrainingResponse> getTrainerTrainings(
             String trainerUsername,
-            String trainerPassword,
-            LocalDate fromDate,
-            LocalDate toDate,
+            LocalDate periodFrom,
+            LocalDate periodTo,
             String traineeName
     ) {
-        authService.authenticateTrainer(trainerUsername, trainerPassword);
-        log.info("Fetching trainings for Trainer username={}", trainerUsername);
-        return trainingDao.findByTrainerUsernameAndCriteria(
-                trainerUsername, fromDate, toDate, traineeName
+        validateDateRange(periodFrom, periodTo);
+        trainerRepository.findByUsername(trainerUsername)
+                .orElseThrow(() -> new EntityNotFoundException("Trainer not found: " + trainerUsername));
+
+        List<Training> trainings = trainingRepository.findAll(
+                TrainingSpecifications.forTrainer(trainerUsername, periodFrom, periodTo, traineeName),
+                Sort.by(Sort.Direction.ASC, "trainingDate")
         );
+        log.info("Fetched {} trainings for Trainer username={}", trainings.size(), trainerUsername);
+        return trainings.stream()
+                .map(trainingMapper::toTrainerTrainingResponse)
+                .toList();
+    }
+
+    private void validateDateRange(LocalDate periodFrom, LocalDate periodTo) {
+        if (periodFrom != null && periodTo != null && periodFrom.isAfter(periodTo)) {
+            throw new ValidationException("periodFrom (" + periodFrom + ") cannot be after periodTo (" + periodTo + ")");
+        }
     }
 }

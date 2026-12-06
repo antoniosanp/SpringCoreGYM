@@ -1,19 +1,25 @@
 package service;
 
-import dao.TrainerDao;
-import dao.TrainingTypeDao;
-import dao.UserDao;
 import domain.Trainer;
 import domain.TrainingType;
 import domain.User;
+import dto.request.ActivationStatusRequest;
+import dto.request.TrainerRegistrationRequest;
+import dto.request.UpdateTrainerRequest;
+import dto.response.RegistrationResponse;
+import dto.response.TrainerProfileResponse;
+import dto.response.UpdateTrainerResponse;
 import exception.EntityNotFoundException;
 import exception.InvalidStateException;
 import exception.ValidationException;
+import mapper.TrainerMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import repository.TrainerRepository;
+import repository.TrainingTypeRepository;
+import repository.UserRepository;
 import util.CredentialsGenerator;
 import validation.EntityValidator;
 
@@ -24,177 +30,115 @@ public class TrainerService {
 
     private static final Logger log = LoggerFactory.getLogger(TrainerService.class);
 
-    private TrainerDao trainerDao;
-    private TrainingTypeDao trainingTypeDao;
-    private UserDao userDao;
-    private AuthService authService;
-    private CredentialsGenerator credentialsGenerator;
-    private EntityValidator entityValidator;
+    private final TrainerRepository trainerRepository;
+    private final TrainingTypeRepository trainingTypeRepository;
+    private final UserRepository userRepository;
+    private final TrainerMapper trainerMapper;
+    private final CredentialsGenerator credentialsGenerator;
+    private final EntityValidator entityValidator;
 
-    @Autowired
-    public void setTrainerDao(TrainerDao trainerDao) {
-        this.trainerDao = trainerDao;
-    }
-
-    @Autowired
-    public void setTrainingTypeDao(TrainingTypeDao trainingTypeDao) {
-        this.trainingTypeDao = trainingTypeDao;
-    }
-
-    @Autowired
-    public void setUserDao(UserDao userDao) {
-        this.userDao = userDao;
-    }
-
-    @Autowired
-    public void setAuthService(AuthService authService) {
-        this.authService = authService;
-    }
-
-    @Autowired
-    public void setCredentialsGenerator(CredentialsGenerator credentialsGenerator) {
+    public TrainerService(
+            TrainerRepository trainerRepository,
+            TrainingTypeRepository trainingTypeRepository,
+            UserRepository userRepository,
+            TrainerMapper trainerMapper,
+            CredentialsGenerator credentialsGenerator,
+            EntityValidator entityValidator
+    ) {
+        this.trainerRepository = trainerRepository;
+        this.trainingTypeRepository = trainingTypeRepository;
+        this.userRepository = userRepository;
+        this.trainerMapper = trainerMapper;
         this.credentialsGenerator = credentialsGenerator;
-    }
-
-    @Autowired
-    public void setEntityValidator(EntityValidator entityValidator) {
         this.entityValidator = entityValidator;
     }
 
     @Transactional
-    public Trainer create(Trainer trainer, String specializationName) {
-        if (trainer == null || trainer.getUser() == null) {
-            throw new ValidationException("Trainer and associated User cannot be null");
+    public RegistrationResponse register(TrainerRegistrationRequest request) {
+        if (request == null) {
+            throw new ValidationException("Trainer registration request cannot be null");
         }
 
-        User user = trainer.getUser();
-        if (user.getFirstName() == null || user.getFirstName().isBlank()
-                || user.getLastName() == null || user.getLastName().isBlank()) {
-            throw new ValidationException("First name and last name are required");
-        }
-        if (specializationName == null || specializationName.isBlank()) {
-            throw new ValidationException("Specialization name is required");
-        }
-
-        TrainingType specialization = trainingTypeDao.findByName(specializationName)
+        String specializationName = request.specialization().trim();
+        TrainingType specialization = trainingTypeRepository.findByTrainingTypeNameIgnoreCase(specializationName)
                 .orElseThrow(() -> new EntityNotFoundException("TrainingType not found: " + specializationName));
 
-        String baseUsername = user.getFirstName().trim() + "." + user.getLastName().trim();
-        List<String> existingUsernames = userDao.findUsernamesStartingWith(baseUsername);
+        Trainer trainer = trainerMapper.toEntity(request, specialization);
+        User user = trainer.getUser();
+
+        String baseUsername = user.getFirstName() + "." + user.getLastName();
+        List<String> existingUsernames = userRepository.findUsernamesStartingWith(baseUsername);
 
         user.setUsername(credentialsGenerator.generateUsername(user.getFirstName(), user.getLastName(), existingUsernames));
         user.setPassword(credentialsGenerator.generatePassword());
-        if (user.getIsActive() == null) {
-            user.setIsActive(true);
-        }
-        trainer.setSpecialization(specialization);
+        user.setIsActive(true);
 
         entityValidator.validate(trainer);
 
-        Trainer saved = trainerDao.save(trainer);
-        log.info("Created Trainer profile: id={}, username={}, specialization={}",
+        Trainer saved = trainerRepository.save(trainer);
+        log.info("Registered Trainer profile: id={}, username={}, specialization={}",
                 saved.getId(), saved.getUser().getUsername(), specialization.getTrainingTypeName());
-        return saved;
+        return trainerMapper.toRegistrationResponse(saved);
     }
 
     @Transactional(readOnly = true)
-    public boolean matchCredentials(String username, String password) {
-        return authService.matchTrainerCredentials(username, password);
-    }
-
-    @Transactional(readOnly = true)
-    public Trainer selectByUsername(String username, String password) {
-        authService.authenticateTrainer(username, password);
-        log.info("Selecting Trainer profile by username={}", username);
-        return trainerDao.findByUsername(username)
-                .orElseThrow(() -> new EntityNotFoundException("Trainer not found: " + username));
+    public TrainerProfileResponse getProfile(String username) {
+        Trainer trainer = findTrainerOrThrow(username);
+        log.info("Fetched Trainer profile: username={}", username);
+        return trainerMapper.toProfileResponse(trainer);
     }
 
     @Transactional
-    public void changePassword(String username, String oldPassword, String newPassword) {
-        authService.authenticateTrainer(username, oldPassword);
-        if (newPassword == null || newPassword.isBlank()) {
-            throw new ValidationException("New password cannot be null or blank");
+    public UpdateTrainerResponse updateProfile(String pathUsername, UpdateTrainerRequest request) {
+        if (request == null) {
+            throw new ValidationException("Update trainer request cannot be null");
+        }
+        if (!pathUsername.equals(request.username())) {
+            throw new ValidationException("Username cannot be changed and must match the path parameter");
         }
 
-        Trainer trainer = trainerDao.findByUsername(username)
-                .orElseThrow(() -> new EntityNotFoundException("Trainer not found: " + username));
-        trainer.getUser().setPassword(newPassword);
-        entityValidator.validate(trainer);
+        Trainer existing = findTrainerOrThrow(pathUsername);
 
-        trainerDao.save(trainer);
-        log.info("Changed password for Trainer username={}", username);
-    }
-
-    @Transactional
-    public Trainer update(String username, String password, Trainer updatedData, String specializationName) {
-        authService.authenticateTrainer(username, password);
-        if (updatedData == null || updatedData.getUser() == null) {
-            throw new ValidationException("Updated Trainer and User data cannot be null");
+        if (request.specialization() != null && !request.specialization().isBlank()
+                && !existing.getSpecialization().getTrainingTypeName().equalsIgnoreCase(request.specialization().trim())) {
+            throw new ValidationException("Trainer specialization is read-only and cannot be changed");
         }
 
-        Trainer existing = trainerDao.findByUsername(username)
-                .orElseThrow(() -> new EntityNotFoundException("Trainer not found: " + username));
-
-        User existingUser = existing.getUser();
-        User updatedUser = updatedData.getUser();
-
-        existingUser.setFirstName(updatedUser.getFirstName());
-        existingUser.setLastName(updatedUser.getLastName());
-        existingUser.setIsActive(updatedUser.getIsActive());
-
-        if (specializationName != null) {
-            if (specializationName.isBlank()) {
-                throw new ValidationException("Specialization name cannot be blank");
-            }
-            TrainingType specialization = trainingTypeDao.findByName(specializationName)
-                    .orElseThrow(() -> new EntityNotFoundException("TrainingType not found: " + specializationName));
-            existing.setSpecialization(specialization);
-        }
+        User user = existing.getUser();
+        user.setFirstName(request.firstName().trim());
+        user.setLastName(request.lastName().trim());
+        user.setIsActive(request.isActive());
 
         entityValidator.validate(existing);
 
-        Trainer saved = trainerDao.save(existing);
-        log.info("Updated Trainer profile: id={}, username={}", saved.getId(), username);
-        return saved;
+        Trainer saved = trainerRepository.save(existing);
+        log.info("Updated Trainer profile: username={}", pathUsername);
+        return trainerMapper.toUpdateResponse(saved);
     }
 
     @Transactional
-    public Trainer activate(String username, String password) {
-        authService.authenticateTrainer(username, password);
-        Trainer existing = trainerDao.findByUsername(username)
-                .orElseThrow(() -> new EntityNotFoundException("Trainer not found: " + username));
-
-        if (Boolean.TRUE.equals(existing.getUser().getIsActive())) {
-            throw new InvalidStateException("Trainer is already active: " + username);
+    public void updateActivationStatus(String username, ActivationStatusRequest request) {
+        if (request == null || request.isActive() == null) {
+            throw new ValidationException("Active status is required");
         }
 
-        existing.getUser().setIsActive(true);
-        Trainer saved = trainerDao.save(existing);
-        log.info("Activated Trainer profile: username={}", username);
-        return saved;
-    }
+        Trainer existing = findTrainerOrThrow(username);
+        boolean targetActive = request.isActive();
+        boolean currentActive = Boolean.TRUE.equals(existing.getUser().getIsActive());
 
-    @Transactional
-    public Trainer deactivate(String username, String password) {
-        authService.authenticateTrainer(username, password);
-        Trainer existing = trainerDao.findByUsername(username)
-                .orElseThrow(() -> new EntityNotFoundException("Trainer not found: " + username));
-
-        if (Boolean.FALSE.equals(existing.getUser().getIsActive())) {
-            throw new InvalidStateException("Trainer is already inactive: " + username);
+        if (targetActive == currentActive) {
+            throw new InvalidStateException(
+                    "Trainer is already " + (currentActive ? "active" : "inactive") + ": " + username
+            );
         }
 
-        existing.getUser().setIsActive(false);
-        Trainer saved = trainerDao.save(existing);
-        log.info("Deactivated Trainer profile: username={}", username);
-        return saved;
+        existing.getUser().setIsActive(targetActive);
+        trainerRepository.save(existing);
+        log.info("{} Trainer profile: username={}", targetActive ? "Activated" : "Deactivated", username);
     }
 
-    @Transactional(readOnly = true)
-    public List<Trainer> getUnassignedTrainers(String traineeUsername, String traineePassword) {
-        authService.authenticateTrainee(traineeUsername, traineePassword);
-        log.info("Fetching unassigned active trainers for Trainee username={}", traineeUsername);
-        return trainerDao.findUnassignedByTraineeUsername(traineeUsername);
+    private Trainer findTrainerOrThrow(String username) {
+        return trainerRepository.findByUsername(username)
+                .orElseThrow(() -> new EntityNotFoundException("Trainer not found: " + username));
     }
 }

@@ -16,9 +16,6 @@ import org.springframework.context.annotation.Import;
 
 @Configuration
 @Import({
-        SpringDocConfigProperties.class,
-        SwaggerUiConfigProperties.class,
-        SwaggerUiOAuthProperties.class,
         SpringDocConfiguration.class,
         SpringDocWebMvcConfiguration.class,
         SwaggerConfig.class
@@ -26,6 +23,21 @@ import org.springframework.context.annotation.Import;
 public class OpenApiConfig {
 
     public static final String BASIC_AUTH_SCHEME = "basicAuth";
+
+    @Bean
+    public SpringDocConfigProperties springDocConfigProperties() {
+        return new SpringDocConfigProperties();
+    }
+
+    @Bean
+    public SwaggerUiConfigProperties swaggerUiConfigProperties() {
+        return new SwaggerUiConfigProperties();
+    }
+
+    @Bean
+    public SwaggerUiOAuthProperties swaggerUiOAuthProperties() {
+        return new SwaggerUiOAuthProperties();
+    }
 
     @Bean
     public OpenAPI gymCrmOpenAPI() {

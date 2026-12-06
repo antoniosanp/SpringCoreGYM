@@ -36,9 +36,13 @@ public class GymCrmApplication {
             throw new IllegalStateException("Unable to create Tomcat base directory: " + baseDir);
         }
 
+        ClassLoader appClassLoader = GymCrmApplication.class.getClassLoader();
+
         Context context = tomcat.addContext(contextPath, baseDir.getAbsolutePath());
+        context.setParentClassLoader(appClassLoader);
 
         AnnotationConfigWebApplicationContext appContext = new AnnotationConfigWebApplicationContext();
+        appContext.setClassLoader(appClassLoader);
         appContext.register(AppConfig.class, WebMvcConfig.class, OpenApiConfig.class);
 
         FilterDef filterDef = new FilterDef();

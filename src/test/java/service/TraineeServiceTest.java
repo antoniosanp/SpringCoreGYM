@@ -1,18 +1,24 @@
 package service;
 
-import dao.TraineeDao;
-import dao.TrainerDao;
-import dao.UserDao;
 import domain.Trainee;
 import domain.Trainer;
 import domain.TrainingType;
 import domain.User;
-import exception.AuthenticationException;
+import dto.request.ActivationStatusRequest;
+import dto.request.TraineeRegistrationRequest;
+import dto.request.UpdateTraineeRequest;
+import dto.request.UpdateTraineeTrainersRequest;
+import dto.response.RegistrationResponse;
+import dto.response.TraineeProfileResponse;
+import dto.response.TrainerSummaryResponse;
+import dto.response.UpdateTraineeResponse;
 import exception.EntityNotFoundException;
 import exception.InvalidStateException;
 import exception.ValidationException;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
+import mapper.TraineeMapper;
+import mapper.TrainerMapper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +26,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import repository.TraineeRepository;
+import repository.TrainerRepository;
+import repository.UserRepository;
 import util.CredentialsGenerator;
 import validation.EntityValidator;
 
@@ -38,16 +47,13 @@ class TraineeServiceTest {
     private static ValidatorFactory validatorFactory;
 
     @Mock
-    private TraineeDao traineeDao;
+    private TraineeRepository traineeRepository;
 
     @Mock
-    private TrainerDao trainerDao;
+    private TrainerRepository trainerRepository;
 
     @Mock
-    private UserDao userDao;
-
-    @Mock
-    private AuthService authService;
+    private UserRepository userRepository;
 
     private TraineeService traineeService;
 
@@ -68,197 +74,140 @@ class TraineeServiceTest {
         EntityValidator entityValidator = new EntityValidator();
         entityValidator.setValidator(validatorFactory.getValidator());
 
-        traineeService = new TraineeService();
-        traineeService.setTraineeDao(traineeDao);
-        traineeService.setTrainerDao(trainerDao);
-        traineeService.setUserDao(userDao);
-        traineeService.setAuthService(authService);
-        traineeService.setCredentialsGenerator(new CredentialsGenerator());
-        traineeService.setEntityValidator(entityValidator);
+        traineeService = new TraineeService(
+                traineeRepository,
+                trainerRepository,
+                userRepository,
+                new TraineeMapper(),
+                new TrainerMapper(),
+                new CredentialsGenerator(),
+                entityValidator
+        );
     }
 
     @Test
-    void create_shouldGenerateUsernameWithSerialOnCollisionAndTenCharPassword() {
-        when(userDao.findUsernamesStartingWith("John.Smith"))
+    void register_shouldGenerateSerialUsernameAndTenCharPassword() {
+        when(userRepository.findUsernamesStartingWith("John.Smith"))
                 .thenReturn(List.of("John.Smith", "John.Smith1"));
-        when(traineeDao.save(any(Trainee.class))).thenAnswer(inv -> {
+        when(traineeRepository.save(any(Trainee.class))).thenAnswer(inv -> {
             Trainee t = inv.getArgument(0);
             t.setId(10L);
             return t;
         });
 
-        User user = new User(null, "John", "Smith", null, null, null);
-        Trainee input = new Trainee(null, LocalDate.of(2000, 3, 10), "123 Main St", user);
-
-        Trainee created = traineeService.create(input);
-
-        assertEquals(10L, created.getId());
-        assertEquals("John.Smith2", created.getUser().getUsername());
-        assertNotNull(created.getUser().getPassword());
-        assertEquals(10, created.getUser().getPassword().length());
-        assertTrue(created.getUser().getIsActive());
-        verify(traineeDao).save(input);
-    }
-
-    @Test
-    void create_shouldThrowValidationExceptionWhenRequiredFieldsMissing() {
-        assertThrows(ValidationException.class, () -> traineeService.create(null));
-
-        User blankUser = new User(null, " ", "Smith", null, null, true);
-        Trainee invalid = new Trainee(null, null, null, blankUser);
-        assertThrows(ValidationException.class, () -> traineeService.create(invalid));
-        verify(traineeDao, never()).save(any());
-    }
-
-    @Test
-    void matchCredentials_shouldDelegateToAuthService() {
-        when(authService.matchTraineeCredentials("John.Smith", "pass123456")).thenReturn(true);
-        assertTrue(traineeService.matchCredentials("John.Smith", "pass123456"));
-    }
-
-    @Test
-    void selectByUsername_shouldAuthenticateAndReturnTrainee() {
-        Trainee existing = buildTrainee(1L, "John.Smith", "pass123456", true);
-        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
-
-        Trainee found = traineeService.selectByUsername("John.Smith", "pass123456");
-
-        assertEquals("John.Smith", found.getUser().getUsername());
-        verify(authService).authenticateTrainee("John.Smith", "pass123456");
-    }
-
-    @Test
-    void selectByUsername_shouldFailWhenAuthenticationFails() {
-        doThrow(new AuthenticationException("Invalid"))
-                .when(authService).authenticateTrainee("John.Smith", "wrong");
-
-        assertThrows(AuthenticationException.class,
-                () -> traineeService.selectByUsername("John.Smith", "wrong"));
-        verify(traineeDao, never()).findByUsername(any());
-    }
-
-    @Test
-    void changePassword_shouldUpdatePasswordAndRejectBlankPassword() {
-        Trainee existing = buildTrainee(1L, "John.Smith", "oldPass123", true);
-        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
-
-        traineeService.changePassword("John.Smith", "oldPass123", "newPass456");
-
-        assertEquals("newPass456", existing.getUser().getPassword());
-        verify(traineeDao).save(existing);
-
-        assertThrows(ValidationException.class,
-                () -> traineeService.changePassword("John.Smith", "newPass456", " "));
-    }
-
-    @Test
-    void update_shouldUpdateProfileAndValidateRequiredFields() {
-        Trainee existing = buildTrainee(1L, "John.Smith", "pass123456", true);
-        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
-        when(traineeDao.save(existing)).thenReturn(existing);
-
-        User updatedUser = new User(null, "Johnny", "Smithson", null, null, false);
-        Trainee updatedData = new Trainee(null, LocalDate.of(1999, 1, 1), "456 Oak Ave", updatedUser);
-
-        Trainee result = traineeService.update("John.Smith", "pass123456", updatedData);
-
-        assertEquals("Johnny", result.getUser().getFirstName());
-        assertEquals("456 Oak Ave", result.getAddress());
-        assertFalse(result.getUser().getIsActive());
-        verify(traineeDao).save(existing);
-
-        User invalidUser = new User(null, "", "Smith", null, null, true);
-        Trainee invalidData = new Trainee(null, null, null, invalidUser);
-        assertThrows(ValidationException.class,
-                () -> traineeService.update("John.Smith", "pass123456", invalidData));
-    }
-
-    @Test
-    void activateAndDeactivate_shouldBeNonIdempotent() {
-        Trainee activeTrainee = buildTrainee(1L, "John.Smith", "pass123456", true);
-        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(activeTrainee));
-        when(traineeDao.save(activeTrainee)).thenReturn(activeTrainee);
-
-        assertThrows(InvalidStateException.class,
-                () -> traineeService.activate("John.Smith", "pass123456"));
-
-        traineeService.deactivate("John.Smith", "pass123456");
-        assertFalse(activeTrainee.getUser().getIsActive());
-
-        assertThrows(InvalidStateException.class,
-                () -> traineeService.deactivate("John.Smith", "pass123456"));
-
-        traineeService.activate("John.Smith", "pass123456");
-        assertTrue(activeTrainee.getUser().getIsActive());
-    }
-
-    @Test
-    void deleteByUsername_shouldClearTrainersAndDeleteTrainee() {
-        Trainee existing = buildTrainee(1L, "John.Smith", "pass123456", true);
-        Trainer trainer = buildTrainer(1L, "Mike.Brown");
-        existing.getTrainers().add(trainer);
-        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
-
-        traineeService.deleteByUsername("John.Smith", "pass123456");
-
-        assertTrue(existing.getTrainers().isEmpty());
-        verify(traineeDao).delete(existing);
-    }
-
-    @Test
-    void updateTrainersList_shouldReplaceTrainersAndThrowWhenAnyMissing() {
-        Trainee existing = buildTrainee(1L, "John.Smith", "pass123456", true);
-        Trainer t1 = buildTrainer(1L, "Mike.Brown");
-        Trainer t2 = buildTrainer(2L, "Sara.Lee");
-        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
-        when(trainerDao.findByUsernames(Set.of("Mike.Brown", "Sara.Lee"))).thenReturn(List.of(t1, t2));
-        when(traineeDao.save(existing)).thenReturn(existing);
-
-        Trainee updated = traineeService.updateTrainersList(
-                "John.Smith", "pass123456", List.of("Mike.Brown", "Sara.Lee")
+        RegistrationResponse res = traineeService.register(
+                new TraineeRegistrationRequest("John", "Smith", LocalDate.of(1998, 5, 15), "123 Main St")
         );
 
-        assertEquals(2, updated.getTrainers().size());
-        verify(traineeDao).save(existing);
-
-        when(trainerDao.findByUsernames(Set.of("Mike.Brown", "Missing.Trainer"))).thenReturn(List.of(t1));
-        assertThrows(EntityNotFoundException.class, () ->
-                traineeService.updateTrainersList("John.Smith", "pass123456", List.of("Mike.Brown", "Missing.Trainer")));
-
-        assertThrows(ValidationException.class, () ->
-                traineeService.updateTrainersList("John.Smith", "pass123456", null));
+        assertEquals("John.Smith2", res.username());
+        assertNotNull(res.password());
+        assertEquals(10, res.password().length());
+        verify(traineeRepository).save(any(Trainee.class));
     }
 
     @Test
-    void updateTrainersList_shouldClearAllTrainersWhenListIsEmpty() {
-        Trainee existing = buildTrainee(1L, "John.Smith", "pass123456", true);
+    void getProfile_shouldReturnMappedProfileOrThrowNotFound() {
+        Trainee existing = buildTrainee(1L, "John.Smith", true);
         existing.getTrainers().add(buildTrainer(1L, "Mike.Brown"));
-        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
-        when(trainerDao.findByUsernames(Set.of())).thenReturn(List.of());
-        when(traineeDao.save(existing)).thenReturn(existing);
+        when(traineeRepository.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
 
-        Trainee updated = traineeService.updateTrainersList("John.Smith", "pass123456", List.of());
+        TraineeProfileResponse profile = traineeService.getProfile("John.Smith");
 
-        assertTrue(updated.getTrainers().isEmpty());
-        verify(traineeDao).save(existing);
+        assertEquals("John", profile.firstName());
+        assertEquals(1, profile.trainers().size());
+        assertEquals("Mike.Brown", profile.trainers().get(0).username());
+
+        when(traineeRepository.findByUsername("Missing")).thenReturn(Optional.empty());
+        assertThrows(EntityNotFoundException.class, () -> traineeService.getProfile("Missing"));
     }
 
     @Test
-    void updateAndSelectAndDelete_shouldHandleNullPayloadsAndMissingTrainee() {
-        assertThrows(ValidationException.class,
-                () -> traineeService.update("John.Smith", "pass123456", null));
-        assertThrows(ValidationException.class,
-                () -> traineeService.update("John.Smith", "pass123456", new Trainee(null, null, null, null)));
+    void updateProfile_shouldEnforceImmutableUsernameAndUpdateFields() {
+        Trainee existing = buildTrainee(1L, "John.Smith", true);
+        when(traineeRepository.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
+        when(traineeRepository.save(existing)).thenReturn(existing);
 
-        when(traineeDao.findByUsername("Missing.User")).thenReturn(Optional.empty());
-        assertThrows(EntityNotFoundException.class,
-                () -> traineeService.selectByUsername("Missing.User", "pass123456"));
-        assertThrows(EntityNotFoundException.class,
-                () -> traineeService.deleteByUsername("Missing.User", "pass123456"));
+        UpdateTraineeResponse updated = traineeService.updateProfile(
+                "John.Smith",
+                new UpdateTraineeRequest("John.Smith", "Johnny", "Smithson", LocalDate.of(1999, 1, 1), "456 Oak Ave", false)
+        );
+
+        assertEquals("John.Smith", updated.username());
+        assertEquals("Johnny", updated.firstName());
+        assertFalse(updated.isActive());
+
+        assertThrows(ValidationException.class, () -> traineeService.updateProfile(
+                "John.Smith",
+                new UpdateTraineeRequest("Other.User", "Johnny", "Smithson", null, null, true)
+        ));
     }
 
-    private Trainee buildTrainee(Long id, String username, String password, boolean active) {
-        User user = new User(id, "John", "Smith", username, password, active);
+    @Test
+    void updateActivationStatus_shouldBeNonIdempotent() {
+        Trainee existing = buildTrainee(1L, "John.Smith", true);
+        when(traineeRepository.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
+        when(traineeRepository.save(existing)).thenReturn(existing);
+
+        assertThrows(InvalidStateException.class,
+                () -> traineeService.updateActivationStatus("John.Smith", new ActivationStatusRequest(true)));
+
+        traineeService.updateActivationStatus("John.Smith", new ActivationStatusRequest(false));
+        assertFalse(existing.getUser().getIsActive());
+
+        assertThrows(InvalidStateException.class,
+                () -> traineeService.updateActivationStatus("John.Smith", new ActivationStatusRequest(false)));
+    }
+
+    @Test
+    void deleteProfile_shouldClearTrainersAndHardDelete() {
+        Trainee existing = buildTrainee(1L, "John.Smith", true);
+        existing.getTrainers().add(buildTrainer(1L, "Mike.Brown"));
+        when(traineeRepository.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
+
+        traineeService.deleteProfile("John.Smith");
+
+        assertTrue(existing.getTrainers().isEmpty());
+        verify(traineeRepository).delete(existing);
+    }
+
+    @Test
+    void updateTrainersList_shouldReplaceTrainersAndValidateMissing() {
+        Trainee existing = buildTrainee(1L, "John.Smith", true);
+        Trainer t1 = buildTrainer(1L, "Mike.Brown");
+        when(traineeRepository.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
+        when(trainerRepository.findByUsernames(Set.of("Mike.Brown"))).thenReturn(List.of(t1));
+        when(traineeRepository.save(existing)).thenReturn(existing);
+
+        List<TrainerSummaryResponse> result = traineeService.updateTrainersList(
+                "John.Smith",
+                new UpdateTraineeTrainersRequest("John.Smith", List.of("Mike.Brown"))
+        );
+
+        assertEquals(1, result.size());
+        assertEquals("Mike.Brown", result.get(0).username());
+
+        when(trainerRepository.findByUsernames(Set.of("Mike.Brown", "Missing"))).thenReturn(List.of(t1));
+        assertThrows(EntityNotFoundException.class, () -> traineeService.updateTrainersList(
+                "John.Smith",
+                new UpdateTraineeTrainersRequest("John.Smith", List.of("Mike.Brown", "Missing"))
+        ));
+    }
+
+    @Test
+    void getUnassignedActiveTrainers_shouldReturnMappedTrainers() {
+        Trainee existing = buildTrainee(1L, "John.Smith", true);
+        when(traineeRepository.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
+        when(trainerRepository.findUnassignedActiveByTraineeUsername("John.Smith"))
+                .thenReturn(List.of(buildTrainer(1L, "Sara.Lee")));
+
+        List<TrainerSummaryResponse> res = traineeService.getUnassignedActiveTrainers("John.Smith");
+
+        assertEquals(1, res.size());
+        assertEquals("Sara.Lee", res.get(0).username());
+    }
+
+    private Trainee buildTrainee(Long id, String username, boolean active) {
+        User user = new User(id, "John", "Smith", username, "pass123456", active);
         return new Trainee(id, LocalDate.of(1998, 5, 15), "123 Main St", user);
     }
 

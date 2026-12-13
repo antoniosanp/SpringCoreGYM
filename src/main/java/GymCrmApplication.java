@@ -13,10 +13,13 @@ import org.springframework.web.servlet.DispatcherServlet;
 import web.TransactionLoggingFilter;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.EnumSet;
 import java.util.Properties;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class GymCrmApplication {
 
@@ -80,13 +83,49 @@ public class GymCrmApplication {
         tomcat.getServer().await();
     }
 
+    private static final Pattern PLACEHOLDER_PATTERN = Pattern.compile("\\$\\{([^:}]+)(?::([^}]*))?}");
+
     private static Properties loadProperties() throws IOException {
+        Properties envProps = new Properties();
+        File envFile = new File(".env");
+        if (envFile.isFile()) {
+            try (InputStream envIn = new FileInputStream(envFile)) {
+                envProps.load(envIn);
+            }
+        }
+
         Properties props = new Properties();
         try (InputStream in = GymCrmApplication.class.getClassLoader().getResourceAsStream("application.properties")) {
             if (in != null) {
                 props.load(in);
             }
         }
+
+        for (String key : props.stringPropertyNames()) {
+            props.setProperty(key, resolvePlaceholders(props.getProperty(key), envProps));
+        }
         return props;
+    }
+
+    private static String resolvePlaceholders(String value, Properties envProps) {
+        Matcher matcher = PLACEHOLDER_PATTERN.matcher(value);
+        StringBuilder resolved = new StringBuilder();
+        while (matcher.find()) {
+            String varName = matcher.group(1);
+            String defaultValue = matcher.group(2) != null ? matcher.group(2) : "";
+            String replacement = System.getProperty(varName);
+            if (replacement == null) {
+                replacement = System.getenv(varName);
+            }
+            if (replacement == null) {
+                replacement = envProps.getProperty(varName);
+            }
+            if (replacement == null) {
+                replacement = defaultValue;
+            }
+            matcher.appendReplacement(resolved, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(resolved);
+        return resolved.toString();
     }
 }

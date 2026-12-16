@@ -19,6 +19,8 @@ import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import antoniosanp.mapper.TraineeMapper;
 import antoniosanp.mapper.TrainerMapper;
+import antoniosanp.monitoring.metrics.GymMetrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -74,6 +76,8 @@ class TraineeServiceTest {
         EntityValidator entityValidator = new EntityValidator();
         entityValidator.setValidator(validatorFactory.getValidator());
 
+        GymMetrics gymMetrics = new GymMetrics(new SimpleMeterRegistry(), traineeRepository, trainerRepository);
+
         traineeService = new TraineeService(
                 traineeRepository,
                 trainerRepository,
@@ -81,7 +85,8 @@ class TraineeServiceTest {
                 new TraineeMapper(),
                 new TrainerMapper(),
                 new CredentialsGenerator(),
-                entityValidator
+                entityValidator,
+                gymMetrics
         );
     }
 

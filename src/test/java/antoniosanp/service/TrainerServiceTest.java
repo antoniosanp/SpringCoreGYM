@@ -15,6 +15,9 @@ import antoniosanp.exception.ValidationException;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import antoniosanp.mapper.TrainerMapper;
+import antoniosanp.monitoring.metrics.GymMetrics;
+import antoniosanp.repository.TraineeRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +47,9 @@ class TrainerServiceTest {
     private TrainerRepository trainerRepository;
 
     @Mock
+    private TraineeRepository traineeRepository;
+
+    @Mock
     private TrainingTypeRepository trainingTypeRepository;
 
     @Mock
@@ -68,13 +74,16 @@ class TrainerServiceTest {
         EntityValidator entityValidator = new EntityValidator();
         entityValidator.setValidator(validatorFactory.getValidator());
 
+        GymMetrics gymMetrics = new GymMetrics(new SimpleMeterRegistry(), traineeRepository, trainerRepository);
+
         trainerService = new TrainerService(
                 trainerRepository,
                 trainingTypeRepository,
                 userRepository,
                 new TrainerMapper(),
                 new CredentialsGenerator(),
-                entityValidator
+                entityValidator,
+                gymMetrics
         );
     }
 

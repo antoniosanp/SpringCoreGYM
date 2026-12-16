@@ -76,6 +76,12 @@ class TransactionLoggingFilterTest {
             filter.doFilter(propagatedReq, propagatedRes, (req, res) ->
                     assertEquals("custom-tx-999", MDC.get(GlobalExceptionHandler.MDC_TRANSACTION_ID)));
             assertEquals("custom-tx-999", propagatedRes.getHeader(TransactionLoggingFilter.HEADER_TRANSACTION_ID));
+
+            MockHttpServletRequest promReq = new MockHttpServletRequest("GET", "/actuator/prometheus");
+            MockHttpServletResponse promRes = new MockHttpServletResponse();
+            filter.doFilter(promReq, promRes, (req, res) ->
+                    assertNull(MDC.get(GlobalExceptionHandler.MDC_TRANSACTION_ID)));
+            assertNull(promRes.getHeader(TransactionLoggingFilter.HEADER_TRANSACTION_ID));
         } finally {
             logger.detachAppender(appender);
         }

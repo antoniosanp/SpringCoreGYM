@@ -14,8 +14,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import antoniosanp.monitoring.metrics.GymMetrics;
+import antoniosanp.repository.TraineeRepository;
+import antoniosanp.repository.TrainerRepository;
 import antoniosanp.repository.UserRepository;
 import antoniosanp.validation.EntityValidator;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 import java.util.Optional;
 
@@ -30,6 +34,13 @@ class AuthServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    @Mock
+    private TraineeRepository traineeRepository;
+
+    @Mock
+    private TrainerRepository trainerRepository;
+
+    private SimpleMeterRegistry meterRegistry;
     private AuthService authService;
 
     @BeforeAll
@@ -48,7 +59,9 @@ class AuthServiceTest {
     void setUp() {
         EntityValidator entityValidator = new EntityValidator();
         entityValidator.setValidator(validatorFactory.getValidator());
-        authService = new AuthService(userRepository, entityValidator);
+        meterRegistry = new SimpleMeterRegistry();
+        GymMetrics gymMetrics = new GymMetrics(meterRegistry, traineeRepository, trainerRepository);
+        authService = new AuthService(userRepository, entityValidator, gymMetrics);
     }
 
     @Test
@@ -60,6 +73,9 @@ class AuthServiceTest {
         assertThrows(AuthenticationException.class, () -> authService.authenticateUser("John.Smith", "WrongPass"));
         assertThrows(AuthenticationException.class, () -> authService.authenticateUser(" ", "Secret1234"));
         assertThrows(AuthenticationException.class, () -> authService.authenticateUser("John.Smith", null));
+
+        assertEquals(1.0, meterRegistry.get(GymMetrics.METRIC_LOGIN_ATTEMPTS).tag("outcome", "success").counter().count());
+        assertEquals(3.0, meterRegistry.get(GymMetrics.METRIC_LOGIN_ATTEMPTS).tag("outcome", "failure").counter().count());
     }
 
     @Test

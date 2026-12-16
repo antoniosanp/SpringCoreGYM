@@ -19,6 +19,10 @@ class SpringProfilesConfigTest {
             Map.entry("SPRING_PROFILES_ACTIVE", "dev"),
             Map.entry("SERVER_PORT", "8080"),
             Map.entry("DB_DRIVER", "org.postgresql.Driver"),
+            Map.entry("ACTUATOR_EXPOSED_ENDPOINTS", "health,info,metrics,prometheus"),
+            Map.entry("ACTUATOR_HEALTH_SHOW_DETAILS", "always"),
+            Map.entry("MEMORY_HEALTH_THRESHOLD_PERCENT", "90"),
+            Map.entry("DEV_ENV_NAME", "dev"),
             Map.entry("DEV_DB_URL", "jdbc:postgresql://localhost:55432/gym_crm_dev"),
             Map.entry("DEV_DB_USERNAME", "gym_user"),
             Map.entry("DEV_DB_PASSWORD", "gym_password"),
@@ -28,6 +32,7 @@ class SpringProfilesConfigTest {
             Map.entry("DEV_JPA_DDL_AUTO", "validate"),
             Map.entry("DEV_JPA_SHOW_SQL", "false"),
             Map.entry("DEV_JPA_FORMAT_SQL", "true"),
+            Map.entry("TEST_ENV_NAME", "test"),
             Map.entry("TEST_DB_URL", "jdbc:postgresql://localhost:55432/gym_crm_test"),
             Map.entry("TEST_DB_USERNAME", "gym_user"),
             Map.entry("TEST_DB_PASSWORD", "gym_password"),
@@ -37,6 +42,7 @@ class SpringProfilesConfigTest {
             Map.entry("TEST_JPA_DDL_AUTO", "validate"),
             Map.entry("TEST_JPA_SHOW_SQL", "false"),
             Map.entry("TEST_JPA_FORMAT_SQL", "true"),
+            Map.entry("PROD_ENV_NAME", "prod"),
             Map.entry("PROD_DB_URL", "jdbc:postgresql://aws-0-us-east-1.pooler.supabase.com:6543/postgres?sslmode=require&prepareThreshold=0"),
             Map.entry("PROD_DB_USERNAME", "postgres.projectref"),
             Map.entry("PROD_DB_PASSWORD", "supabase_secret"),
@@ -69,6 +75,8 @@ class SpringProfilesConfigTest {
         assertEquals("GymHikariPool-DEV", devEnv.getProperty("spring.datasource.hikari.pool-name"));
         assertEquals("GymHikariPool-TEST", testEnv.getProperty("spring.datasource.hikari.pool-name"));
         assertEquals("GymHikariPool-PROD", prodEnv.getProperty("spring.datasource.hikari.pool-name"));
+
+        assertEquals("always", prodEnv.getProperty("management.endpoint.health.show-details"));
 
         for (String profile : new String[]{"dev", "test", "prod"}) {
             String raw = new ClassPathResource("application-" + profile + ".properties")

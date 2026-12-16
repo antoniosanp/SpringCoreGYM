@@ -45,4 +45,6 @@ public interface TrainerRepository extends JpaRepository<Trainer, Long> {
     List<Trainer> findUnassignedActiveByTraineeUsername(@Param("traineeUsername") String traineeUsername);
 
     boolean existsByUserId(Long userId);
+
+    long countByUserIsActiveTrue();
 }

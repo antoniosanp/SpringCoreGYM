@@ -20,4 +20,6 @@ public interface TraineeRepository extends JpaRepository<Trainee, Long> {
     Optional<Trainee> findByUsername(@Param("username") String username);
 
     boolean existsByUserId(Long userId);
+
+    long countByUserIsActiveTrue();
 }

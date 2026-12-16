@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import antoniosanp.monitoring.metrics.GymMetrics;
 import antoniosanp.repository.UserRepository;
 import antoniosanp.validation.EntityValidator;
 
@@ -19,10 +20,12 @@ public class AuthService {
 
     private final UserRepository userRepository;
     private final EntityValidator entityValidator;
+    private final GymMetrics gymMetrics;
 
-    public AuthService(UserRepository userRepository, EntityValidator entityValidator) {
+    public AuthService(UserRepository userRepository, EntityValidator entityValidator, GymMetrics gymMetrics) {
         this.userRepository = userRepository;
         this.entityValidator = entityValidator;
+        this.gymMetrics = gymMetrics;
     }
 
     @Transactional(readOnly = true)
@@ -38,9 +41,11 @@ public class AuthService {
     @Transactional(readOnly = true)
     public void authenticateUser(String username, String password) {
         if (!matchCredentials(username, password)) {
+            gymMetrics.recordLoginFailure();
             log.warn("Authentication failed for username={}", username);
             throw new AuthenticationException("Invalid credentials for username: " + username);
         }
+        gymMetrics.recordLoginSuccess();
     }
 
     @Transactional
@@ -60,6 +65,7 @@ public class AuthService {
         entityValidator.validate(user);
 
         userRepository.save(user);
+        gymMetrics.recordPasswordChange();
         log.info("Password changed successfully for username={}", request.username());
     }
 

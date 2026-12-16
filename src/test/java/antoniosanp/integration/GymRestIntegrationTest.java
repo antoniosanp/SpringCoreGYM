@@ -330,6 +330,71 @@ class GymRestIntegrationTest {
                 .andExpect(jsonPath("$.firstName").value("Mike"));
     }
 
+    @Test
+    void actuatorHealthAndPrometheusMetrics_shouldBeOpenAndExposeCustomHealthAndBusinessMetrics() throws Exception {
+        // Health Check
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"))
+                .andExpect(jsonPath("$.components.db.status").value("UP"))
+                .andExpect(jsonPath("$.components.trainingTypeCatalog.status").value("UP"))
+                .andExpect(jsonPath("$.components.trainingTypeCatalog.details.catalogSize").value(5))
+                .andExpect(jsonPath("$.components.gymDomain.status").value("UP"))
+                .andExpect(jsonPath("$.components.jvmMemory.status").value("UP"));
+
+        // Business Activity
+        RegistrationResponse trainee = registerTrainee("Carlos", "Mendez", "1997-04-12", "Av Reforma");
+        RegistrationResponse trainer = registerTrainer("Laura", "Gomez", "YOGA");
+
+        mockMvc.perform(get("/api/v1/auth/login")
+                        .param("username", trainee.username())
+                        .param("password", trainee.password()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/auth/login")
+                        .param("username", trainee.username())
+                        .param("password", "InvalidPass"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/trainings")
+                        .header(HttpHeaders.AUTHORIZATION, basicAuth(trainee.username(), trainee.password()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "traineeUsername": "%s",
+                                  "trainerUsername": "%s",
+                                  "trainingName": "Vinyasa Flow",
+                                  "trainingDate": "2026-07-10",
+                                  "trainingDuration": 50
+                                }
+                                """.formatted(trainee.username(), trainer.username())))
+                .andExpect(status().isOk());
+
+        // Updated Domain Health
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.gymDomain.details.activeTrainees").value(1))
+                .andExpect(jsonPath("$.components.gymDomain.details.activeTrainers").value(1))
+                .andExpect(jsonPath("$.components.gymDomain.details.totalTrainings").value(1));
+
+        // Prometheus Metrics
+        mockMvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("gym_users_registered_total")))
+                .andExpect(content().string(containsString("role=\"trainee\"")))
+                .andExpect(content().string(containsString("role=\"trainer\"")))
+                .andExpect(content().string(containsString("gym_auth_login_attempts_total")))
+                .andExpect(content().string(containsString("outcome=\"success\"")))
+                .andExpect(content().string(containsString("outcome=\"failure\"")))
+                .andExpect(content().string(containsString("gym_trainings_scheduled_total")))
+                .andExpect(content().string(containsString("type=\"YOGA\"")))
+                .andExpect(content().string(containsString("gym_trainings_creation_duration_seconds_count")))
+                .andExpect(content().string(containsString("gym_trainings_duration_minutes_sum")))
+                .andExpect(content().string(containsString("gym_trainees_active")))
+                .andExpect(content().string(containsString("gym_trainers_active")))
+                .andExpect(content().string(containsString("environment=\"test\"")));
+    }
+
     private RegistrationResponse registerTrainee(String first, String last, String dob, String address) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/trainees")
                         .contentType(MediaType.APPLICATION_JSON)

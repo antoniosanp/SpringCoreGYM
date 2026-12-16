@@ -9,6 +9,8 @@ import antoniosanp.dto.response.TrainerTrainingResponse;
 import antoniosanp.exception.EntityNotFoundException;
 import antoniosanp.exception.ValidationException;
 import antoniosanp.mapper.TrainingMapper;
+import antoniosanp.monitoring.metrics.GymMetrics;
+import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Sort;
@@ -33,19 +35,22 @@ public class TrainingService {
     private final TrainerRepository trainerRepository;
     private final TrainingMapper trainingMapper;
     private final EntityValidator entityValidator;
+    private final GymMetrics gymMetrics;
 
     public TrainingService(
             TrainingRepository trainingRepository,
             TraineeRepository traineeRepository,
             TrainerRepository trainerRepository,
             TrainingMapper trainingMapper,
-            EntityValidator entityValidator
+            EntityValidator entityValidator,
+            GymMetrics gymMetrics
     ) {
         this.trainingRepository = trainingRepository;
         this.traineeRepository = traineeRepository;
         this.trainerRepository = trainerRepository;
         this.trainingMapper = trainingMapper;
         this.entityValidator = entityValidator;
+        this.gymMetrics = gymMetrics;
     }
 
     @Transactional
@@ -53,6 +58,8 @@ public class TrainingService {
         if (request == null) {
             throw new ValidationException("Add training request cannot be null");
         }
+
+        Timer.Sample timerSample = gymMetrics.startTimer();
 
         Trainee trainee = traineeRepository.findByUsername(request.traineeUsername())
                 .orElseThrow(() -> new EntityNotFoundException("Trainee not found: " + request.traineeUsername()));
@@ -68,9 +75,12 @@ public class TrainingService {
             traineeRepository.save(trainee);
         }
 
+        String specializationName = trainer.getSpecialization().getTrainingTypeName();
+        gymMetrics.recordTrainingCreated(specializationName, saved.getTrainingDuration(), timerSample);
+
         log.info("Added Training: id={}, name={}, trainee={}, trainer={}, type={}",
                 saved.getId(), saved.getTrainingName(), request.traineeUsername(),
-                request.trainerUsername(), trainer.getSpecialization().getTrainingTypeName());
+                request.trainerUsername(), specializationName);
     }
 
     @Transactional(readOnly = true)

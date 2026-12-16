@@ -13,6 +13,8 @@ import antoniosanp.exception.ValidationException;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import antoniosanp.mapper.TrainingMapper;
+import antoniosanp.monitoring.metrics.GymMetrics;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,12 +71,15 @@ class TrainingServiceTest {
         EntityValidator entityValidator = new EntityValidator();
         entityValidator.setValidator(validatorFactory.getValidator());
 
+        GymMetrics gymMetrics = new GymMetrics(new SimpleMeterRegistry(), traineeRepository, trainerRepository);
+
         trainingService = new TrainingService(
                 trainingRepository,
                 traineeRepository,
                 trainerRepository,
                 new TrainingMapper(),
-                entityValidator
+                entityValidator,
+                gymMetrics
         );
     }
 

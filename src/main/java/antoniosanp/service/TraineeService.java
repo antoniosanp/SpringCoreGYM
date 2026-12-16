@@ -20,6 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import antoniosanp.monitoring.metrics.GymMetrics;
 import antoniosanp.repository.TraineeRepository;
 import antoniosanp.repository.TrainerRepository;
 import antoniosanp.repository.UserRepository;
@@ -44,6 +45,7 @@ public class TraineeService {
     private final TrainerMapper trainerMapper;
     private final CredentialsGenerator credentialsGenerator;
     private final EntityValidator entityValidator;
+    private final GymMetrics gymMetrics;
 
     public TraineeService(
             TraineeRepository traineeRepository,
@@ -52,7 +54,8 @@ public class TraineeService {
             TraineeMapper traineeMapper,
             TrainerMapper trainerMapper,
             CredentialsGenerator credentialsGenerator,
-            EntityValidator entityValidator
+            EntityValidator entityValidator,
+            GymMetrics gymMetrics
     ) {
         this.traineeRepository = traineeRepository;
         this.trainerRepository = trainerRepository;
@@ -61,6 +64,7 @@ public class TraineeService {
         this.trainerMapper = trainerMapper;
         this.credentialsGenerator = credentialsGenerator;
         this.entityValidator = entityValidator;
+        this.gymMetrics = gymMetrics;
     }
 
     @Transactional
@@ -82,6 +86,7 @@ public class TraineeService {
         entityValidator.validate(trainee);
 
         Trainee saved = traineeRepository.save(trainee);
+        gymMetrics.recordTraineeRegistration();
         log.info("Registered Trainee profile: id={}, username={}", saved.getId(), saved.getUser().getUsername());
         return traineeMapper.toRegistrationResponse(saved);
     }
@@ -122,6 +127,7 @@ public class TraineeService {
         Trainee existing = findTraineeOrThrow(username);
         existing.getTrainers().clear();
         traineeRepository.delete(existing);
+        gymMetrics.recordTraineeDeletion();
         log.info("Deleted Trainee profile (hard delete with cascade): username={}", username);
     }
 

@@ -17,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import antoniosanp.monitoring.metrics.GymMetrics;
 import antoniosanp.repository.TrainerRepository;
 import antoniosanp.repository.TrainingTypeRepository;
 import antoniosanp.repository.UserRepository;
@@ -36,6 +37,7 @@ public class TrainerService {
     private final TrainerMapper trainerMapper;
     private final CredentialsGenerator credentialsGenerator;
     private final EntityValidator entityValidator;
+    private final GymMetrics gymMetrics;
 
     public TrainerService(
             TrainerRepository trainerRepository,
@@ -43,7 +45,8 @@ public class TrainerService {
             UserRepository userRepository,
             TrainerMapper trainerMapper,
             CredentialsGenerator credentialsGenerator,
-            EntityValidator entityValidator
+            EntityValidator entityValidator,
+            GymMetrics gymMetrics
     ) {
         this.trainerRepository = trainerRepository;
         this.trainingTypeRepository = trainingTypeRepository;
@@ -51,6 +54,7 @@ public class TrainerService {
         this.trainerMapper = trainerMapper;
         this.credentialsGenerator = credentialsGenerator;
         this.entityValidator = entityValidator;
+        this.gymMetrics = gymMetrics;
     }
 
     @Transactional
@@ -76,6 +80,7 @@ public class TrainerService {
         entityValidator.validate(trainer);
 
         Trainer saved = trainerRepository.save(trainer);
+        gymMetrics.recordTrainerRegistration();
         log.info("Registered Trainer profile: id={}, username={}, specialization={}",
                 saved.getId(), saved.getUser().getUsername(), specialization.getTrainingTypeName());
         return trainerMapper.toRegistrationResponse(saved);

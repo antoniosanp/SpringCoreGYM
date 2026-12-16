@@ -1,4 +1,4 @@
--- Gym CRM PostgreSQL Schema & Initial Constant Data
+-- Schema
 
 CREATE TABLE IF NOT EXISTS users (
     id         BIGSERIAL    PRIMARY KEY,
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS trainings (
     training_duration INTEGER      NOT NULL CHECK (training_duration > 0)
 );
 
--- Constant list of Training Types (read-only from the application)
+-- Seed Data
 INSERT INTO training_types (training_type_name) VALUES
     ('FITNESS'),
     ('YOGA'),

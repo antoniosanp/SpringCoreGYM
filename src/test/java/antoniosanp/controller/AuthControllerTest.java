@@ -1,8 +1,8 @@
-package controller;
+package antoniosanp.controller;
 
-import exception.AuthenticationException;
-import exception.GlobalExceptionHandler;
-import exception.ValidationException;
+import antoniosanp.exception.AuthenticationException;
+import antoniosanp.exception.GlobalExceptionHandler;
+import antoniosanp.exception.ValidationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,9 +14,9 @@ import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
-import service.AuthService;
+import antoniosanp.service.AuthService;
 import tools.jackson.databind.json.JsonMapper;
-import web.TransactionLoggingFilter;
+import antoniosanp.web.TransactionLoggingFilter;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -85,7 +85,6 @@ class AuthControllerTest {
                                 """))
                 .andExpect(status().isOk());
 
-        // Structural validation: short newPassword
         mockMvc.perform(put("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -98,7 +97,6 @@ class AuthControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.newPassword").exists());
 
-        // Business validation: new equals old
         doThrow(new ValidationException("New password must be different from the old password"))
                 .when(authService).changePassword(any());
 

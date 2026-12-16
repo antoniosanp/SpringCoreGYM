@@ -1,11 +1,11 @@
-package validation;
+package antoniosanp.validation;
 
-import domain.Trainee;
-import domain.Trainer;
-import domain.Training;
-import domain.TrainingType;
-import domain.User;
-import exception.ValidationException;
+import antoniosanp.domain.Trainee;
+import antoniosanp.domain.Trainer;
+import antoniosanp.domain.Training;
+import antoniosanp.domain.TrainingType;
+import antoniosanp.domain.User;
+import antoniosanp.exception.ValidationException;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.AfterAll;

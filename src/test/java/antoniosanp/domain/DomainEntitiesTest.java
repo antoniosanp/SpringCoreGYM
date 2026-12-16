@@ -1,4 +1,4 @@
-package domain;
+package antoniosanp.domain;
 
 import org.junit.jupiter.api.Test;
 

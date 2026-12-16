@@ -1,6 +1,6 @@
-package controller;
+package antoniosanp.controller;
 
-import exception.GlobalExceptionHandler;
+import antoniosanp.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -12,11 +12,11 @@ import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
-import service.AuthService;
-import service.TrainingService;
+import antoniosanp.service.AuthService;
+import antoniosanp.service.TrainingService;
 import tools.jackson.databind.json.JsonMapper;
-import web.AuthInterceptor;
-import web.TransactionLoggingFilter;
+import antoniosanp.web.AuthInterceptor;
+import antoniosanp.web.TransactionLoggingFilter;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -64,13 +64,11 @@ class TrainingControllerTest {
                 }
                 """;
 
-        // Unauthenticated -> 401
         mockMvc.perform(post("/api/v1/trainings")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isUnauthorized());
 
-        // Authenticated -> 200
         String token = Base64.getEncoder().encodeToString("John.Smith:Pass123456".getBytes(StandardCharsets.UTF_8));
         mockMvc.perform(post("/api/v1/trainings")
                         .header(HttpHeaders.AUTHORIZATION, "Basic " + token)
@@ -80,7 +78,6 @@ class TrainingControllerTest {
 
         verify(trainingService).addTraining(any());
 
-        // Non-positive duration -> 400
         mockMvc.perform(post("/api/v1/trainings")
                         .header(HttpHeaders.AUTHORIZATION, "Basic " + token)
                         .contentType(MediaType.APPLICATION_JSON)

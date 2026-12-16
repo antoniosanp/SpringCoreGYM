@@ -1,27 +1,23 @@
-package integration;
+package antoniosanp.integration;
 
-import config.AppConfig;
-import config.OpenApiConfig;
-import config.WebMvcConfig;
-import dto.response.RegistrationResponse;
+import antoniosanp.dto.response.RegistrationResponse;
+import antoniosanp.repository.UserRepository;
+import antoniosanp.web.AuthInterceptor;
+import antoniosanp.web.TransactionLoggingFilter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.context.WebApplicationContext;
 import org.testcontainers.containers.PostgreSQLContainer;
-import repository.UserRepository;
 import tools.jackson.databind.json.JsonMapper;
-import web.AuthInterceptor;
-import web.TransactionLoggingFilter;
 
 import javax.sql.DataSource;
 import java.nio.charset.StandardCharsets;
@@ -33,7 +29,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringJUnitWebConfig({AppConfig.class, WebMvcConfig.class, OpenApiConfig.class})
+@SpringBootTest
+@AutoConfigureMockMvc
 class GymRestIntegrationTest {
 
     @SuppressWarnings("resource")
@@ -49,15 +46,15 @@ class GymRestIntegrationTest {
 
     @DynamicPropertySource
     static void registerDatabaseProperties(DynamicPropertyRegistry registry) {
-        registry.add("db.url", POSTGRES::getJdbcUrl);
-        registry.add("db.username", POSTGRES::getUsername);
-        registry.add("db.password", POSTGRES::getPassword);
-        registry.add("db.driver", POSTGRES::getDriverClassName);
-        registry.add("hibernate.hbm2ddl.auto", () -> "validate");
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.datasource.driver-class-name", POSTGRES::getDriverClassName);
+        registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
     }
 
     @Autowired
-    private WebApplicationContext webApplicationContext;
+    private MockMvc mockMvc;
 
     @Autowired
     private DataSource dataSource;
@@ -68,21 +65,14 @@ class GymRestIntegrationTest {
     @Autowired
     private JsonMapper jsonMapper;
 
-    private MockMvc mockMvc;
-
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext)
-                .addFilters(new TransactionLoggingFilter())
-                .build();
-
         JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
         jdbcTemplate.execute("TRUNCATE TABLE trainings, trainee_trainer, trainees, trainers, users RESTART IDENTITY CASCADE");
     }
 
     @Test
     void openApiDocsAndConstantTrainingTypes_shouldBeAccessible() throws Exception {
-        // OpenAPI v3 JSON specification is publicly accessible and documents endpoints
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.openapi").exists())
@@ -92,7 +82,6 @@ class GymRestIntegrationTest {
                 .andExpect(jsonPath("$.paths['/api/v1/trainings']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/training-types']").exists());
 
-        // Training types require authentication
         mockMvc.perform(get("/api/v1/training-types"))
                 .andExpect(status().isUnauthorized());
 
@@ -116,7 +105,7 @@ class GymRestIntegrationTest {
         assertEquals("John.Smith1", secondTrainee.username());
         assertEquals(10, firstTrainee.password().length());
 
-        // Login (#3)
+        // Login
         mockMvc.perform(get("/api/v1/auth/login")
                         .param("username", firstTrainee.username())
                         .param("password", firstTrainee.password()))
@@ -127,7 +116,7 @@ class GymRestIntegrationTest {
                         .param("password", "WrongPassword"))
                 .andExpect(status().isUnauthorized());
 
-        // Change Login (#4)
+        // Change Password
         String newPass = "UpdatedPass123";
         mockMvc.perform(put("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -140,17 +129,15 @@ class GymRestIntegrationTest {
                                 """.formatted(firstTrainee.username(), firstTrainee.password(), newPass)))
                 .andExpect(status().isOk());
 
-        // Old password fails, new password succeeds
         mockMvc.perform(get("/api/v1/trainees/" + firstTrainee.username())
                         .header(HttpHeaders.AUTHORIZATION, basicAuth(firstTrainee.username(), firstTrainee.password())))
                 .andExpect(status().isUnauthorized());
 
-        // Cross-user access denied (403)
         mockMvc.perform(get("/api/v1/trainees/" + firstTrainee.username())
                         .header(HttpHeaders.AUTHORIZATION, basicAuth(secondTrainee.username(), secondTrainee.password())))
                 .andExpect(status().isForbidden());
 
-        // Update Trainee (#6) using X-Username / X-Password fallback headers
+        // Trainee Profile & Status
         mockMvc.perform(put("/api/v1/trainees/" + firstTrainee.username())
                         .header(AuthInterceptor.HEADER_USERNAME, firstTrainee.username())
                         .header(AuthInterceptor.HEADER_PASSWORD, newPass)
@@ -169,7 +156,6 @@ class GymRestIntegrationTest {
                 .andExpect(jsonPath("$.firstName").value("Johnny"))
                 .andExpect(jsonPath("$.address").value("789 Pine Rd"));
 
-        // Non-idempotent PATCH status (#15)
         mockMvc.perform(patch("/api/v1/trainees/" + firstTrainee.username() + "/status")
                         .header(HttpHeaders.AUTHORIZATION, basicAuth(firstTrainee.username(), newPass))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -182,7 +168,7 @@ class GymRestIntegrationTest {
                         .content("{\"isActive\": false}"))
                 .andExpect(status().isOk());
 
-        // Trainer Registration (#2), Profile (#8), Read-Only Specialization Update (#9), Status (#16)
+        // Trainer Profile & Status
         RegistrationResponse trainer = registerTrainer("Michael", "Brown", "FITNESS");
 
         mockMvc.perform(get("/api/v1/trainers/" + trainer.username())
@@ -190,7 +176,6 @@ class GymRestIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.specialization").value("FITNESS"));
 
-        // Attempting to change specialization must fail with 400
         mockMvc.perform(put("/api/v1/trainers/" + trainer.username())
                         .header(HttpHeaders.AUTHORIZATION, basicAuth(trainer.username(), trainer.password()))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -242,7 +227,6 @@ class GymRestIntegrationTest {
         RegistrationResponse activeYoga = registerTrainer("Sara", "Lee", "YOGA");
         RegistrationResponse inactiveZumba = registerTrainer("Carlos", "Diaz", "ZUMBA");
 
-        // Deactivate Carlos so he is excluded from unassigned active trainers
         mockMvc.perform(patch("/api/v1/trainers/" + inactiveZumba.username() + "/status")
                         .header(HttpHeaders.AUTHORIZATION, basicAuth(inactiveZumba.username(), inactiveZumba.password()))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -251,7 +235,7 @@ class GymRestIntegrationTest {
 
         String traineeAuth = basicAuth(trainee.username(), trainee.password());
 
-        // Assign Mike.Ross (#11)
+        // Trainer Assignments
         mockMvc.perform(put("/api/v1/trainees/" + trainee.username() + "/trainers")
                         .header(HttpHeaders.AUTHORIZATION, traineeAuth)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -265,14 +249,13 @@ class GymRestIntegrationTest {
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].username").value(activeFitness.username()));
 
-        // Unassigned active trainers (#10) -> only Sara.Lee (active, not assigned; Carlos is inactive)
         mockMvc.perform(get("/api/v1/trainees/" + trainee.username() + "/unassigned-trainers")
                         .header(HttpHeaders.AUTHORIZATION, traineeAuth))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$", hasSize(1)))
                 .andExpect(jsonPath("$[0].username").value(activeYoga.username()));
 
-        // Add Trainings (#14) — trainingType is automatically derived from trainer's specialization
+        // Trainings
         mockMvc.perform(post("/api/v1/trainings")
                         .header(HttpHeaders.AUTHORIZATION, traineeAuth)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -301,7 +284,6 @@ class GymRestIntegrationTest {
                                 """.formatted(trainee.username(), activeYoga.username())))
                 .andExpect(status().isOk());
 
-        // Trainee trainings with Criteria filters (#12)
         mockMvc.perform(get("/api/v1/trainees/" + trainee.username() + "/trainings")
                         .header(HttpHeaders.AUTHORIZATION, traineeAuth)
                         .param("periodFrom", "2026-04-01")
@@ -313,14 +295,12 @@ class GymRestIntegrationTest {
                 .andExpect(jsonPath("$[0].trainingName").value("Morning Yoga"))
                 .andExpect(jsonPath("$[0].trainingType").value("YOGA"));
 
-        // Invalid date range -> 400
         mockMvc.perform(get("/api/v1/trainees/" + trainee.username() + "/trainings")
                         .header(HttpHeaders.AUTHORIZATION, traineeAuth)
                         .param("periodFrom", "2026-05-01")
                         .param("periodTo", "2026-04-01"))
                 .andExpect(status().isBadRequest());
 
-        // Trainer trainings (#13)
         String trainerAuth = basicAuth(activeFitness.username(), activeFitness.password());
         mockMvc.perform(get("/api/v1/trainers/" + activeFitness.username() + "/trainings")
                         .header(HttpHeaders.AUTHORIZATION, trainerAuth)
@@ -330,7 +310,7 @@ class GymRestIntegrationTest {
                 .andExpect(jsonPath("$[0].trainingName").value("HIIT Blast"))
                 .andExpect(jsonPath("$[0].traineeName").value("Elena Rios"));
 
-        // Hard Delete Trainee (#7) cascades trainings and user while keeping trainer intact
+        // Trainee Cascade Delete
         mockMvc.perform(delete("/api/v1/trainees/" + trainee.username())
                         .header(HttpHeaders.AUTHORIZATION, traineeAuth))
                 .andExpect(status().isOk());

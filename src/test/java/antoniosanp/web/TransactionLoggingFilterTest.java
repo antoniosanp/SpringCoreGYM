@@ -1,9 +1,9 @@
-package web;
+package antoniosanp.web;
 
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import exception.GlobalExceptionHandler;
+import antoniosanp.exception.GlobalExceptionHandler;
 import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
@@ -70,7 +70,6 @@ class TransactionLoggingFilterTest {
             assertFalse(allLogs.contains("NewSecret"));
             assertTrue(allLogs.contains("***REDACTED***"));
 
-            // Propagation of incoming X-Transaction-Id
             MockHttpServletRequest propagatedReq = new MockHttpServletRequest("GET", "/api/v1/training-types");
             propagatedReq.addHeader(TransactionLoggingFilter.HEADER_TRANSACTION_ID, "custom-tx-999");
             MockHttpServletResponse propagatedRes = new MockHttpServletResponse();

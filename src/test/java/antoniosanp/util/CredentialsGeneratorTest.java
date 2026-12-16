@@ -1,4 +1,4 @@
-package util;
+package antoniosanp.util;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,21 +19,18 @@ class CredentialsGeneratorTest {
 
     @Test
     void generateUsername_shouldConcatenateFirstAndLastNameWithDot() {
-        // Should return "John.Smith" when no collisions exist
         String username = credentialsGenerator.generateUsername("John", "Smith", Collections.emptyList());
         assertEquals("John.Smith", username);
     }
 
     @Test
     void generateUsername_shouldHandleNullExistingUsernamesCollection() {
-        // Should return base username if existingUsernames collection is null
         String username = credentialsGenerator.generateUsername("John", "Smith", null);
         assertEquals("John.Smith", username);
     }
 
     @Test
     void generateUsername_shouldAddSerialNumberOneWhenBaseUsernameExists() {
-        // Should append serial 1 when "John.Smith" already exists
         List<String> existing = List.of("John.Smith");
         String username = credentialsGenerator.generateUsername("John", "Smith", existing);
         assertEquals("John.Smith1", username);
@@ -41,7 +38,6 @@ class CredentialsGeneratorTest {
 
     @Test
     void generateUsername_shouldIncrementSerialNumberSequentiallyOnMultipleCollisions() {
-        // Should find the next available serial number (3) when base, 1, and 2 are taken
         List<String> existing = List.of("John.Smith", "John.Smith1", "John.Smith2");
         String username = credentialsGenerator.generateUsername("John", "Smith", existing);
         assertEquals("John.Smith3", username);
@@ -63,7 +59,6 @@ class CredentialsGeneratorTest {
 
     @Test
     void generatePassword_shouldReturnRandomAlphanumericStringOfTenCharacters() {
-        // Password must be 10 alphanumeric characters and random across invocations
         String password1 = credentialsGenerator.generatePassword();
         String password2 = credentialsGenerator.generatePassword();
 

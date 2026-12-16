@@ -1,10 +1,10 @@
-package service;
+package antoniosanp.service;
 
-import domain.User;
-import dto.request.ChangeLoginRequest;
-import exception.AccessDeniedException;
-import exception.AuthenticationException;
-import exception.ValidationException;
+import antoniosanp.domain.User;
+import antoniosanp.dto.request.ChangeLoginRequest;
+import antoniosanp.exception.AccessDeniedException;
+import antoniosanp.exception.AuthenticationException;
+import antoniosanp.exception.ValidationException;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.AfterAll;
@@ -14,8 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import repository.UserRepository;
-import validation.EntityValidator;
+import antoniosanp.repository.UserRepository;
+import antoniosanp.validation.EntityValidator;
 
 import java.util.Optional;
 

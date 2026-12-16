@@ -1,18 +1,18 @@
-package mapper;
+package antoniosanp.mapper;
 
-import domain.Trainee;
-import domain.Trainer;
-import domain.Training;
-import domain.TrainingType;
-import domain.User;
-import dto.request.AddTrainingRequest;
-import dto.request.TraineeRegistrationRequest;
-import dto.request.TrainerRegistrationRequest;
-import dto.response.TraineeProfileResponse;
-import dto.response.TraineeTrainingResponse;
-import dto.response.TrainerProfileResponse;
-import dto.response.TrainerTrainingResponse;
-import dto.response.TrainingTypeResponse;
+import antoniosanp.domain.Trainee;
+import antoniosanp.domain.Trainer;
+import antoniosanp.domain.Training;
+import antoniosanp.domain.TrainingType;
+import antoniosanp.domain.User;
+import antoniosanp.dto.request.AddTrainingRequest;
+import antoniosanp.dto.request.TraineeRegistrationRequest;
+import antoniosanp.dto.request.TrainerRegistrationRequest;
+import antoniosanp.dto.response.TraineeProfileResponse;
+import antoniosanp.dto.response.TraineeTrainingResponse;
+import antoniosanp.dto.response.TrainerProfileResponse;
+import antoniosanp.dto.response.TrainerTrainingResponse;
+import antoniosanp.dto.response.TrainingTypeResponse;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;

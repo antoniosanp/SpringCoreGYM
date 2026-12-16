@@ -1,13 +1,13 @@
-package service;
+package antoniosanp.service;
 
-import domain.TrainingType;
-import dto.response.TrainingTypeResponse;
-import mapper.TrainingTypeMapper;
+import antoniosanp.domain.TrainingType;
+import antoniosanp.dto.response.TrainingTypeResponse;
+import antoniosanp.mapper.TrainingTypeMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import repository.TrainingTypeRepository;
+import antoniosanp.repository.TrainingTypeRepository;
 
 import java.util.List;
 

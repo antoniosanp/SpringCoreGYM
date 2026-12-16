@@ -1,14 +1,14 @@
-package controller;
+package antoniosanp.controller;
 
-import dto.response.RegistrationResponse;
-import dto.response.TraineeProfileResponse;
-import dto.response.TraineeTrainingResponse;
-import dto.response.TrainerSummaryResponse;
-import dto.response.UpdateTraineeResponse;
-import exception.AccessDeniedException;
-import exception.EntityNotFoundException;
-import exception.GlobalExceptionHandler;
-import exception.InvalidStateException;
+import antoniosanp.dto.response.RegistrationResponse;
+import antoniosanp.dto.response.TraineeProfileResponse;
+import antoniosanp.dto.response.TraineeTrainingResponse;
+import antoniosanp.dto.response.TrainerSummaryResponse;
+import antoniosanp.dto.response.UpdateTraineeResponse;
+import antoniosanp.exception.AccessDeniedException;
+import antoniosanp.exception.EntityNotFoundException;
+import antoniosanp.exception.GlobalExceptionHandler;
+import antoniosanp.exception.InvalidStateException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,12 +20,12 @@ import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
-import service.AuthService;
-import service.TraineeService;
-import service.TrainingService;
+import antoniosanp.service.AuthService;
+import antoniosanp.service.TraineeService;
+import antoniosanp.service.TrainingService;
 import tools.jackson.databind.json.JsonMapper;
-import web.AuthInterceptor;
-import web.TransactionLoggingFilter;
+import antoniosanp.web.AuthInterceptor;
+import antoniosanp.web.TransactionLoggingFilter;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -105,11 +105,9 @@ class TraineeControllerTest {
 
     @Test
     void getProfile_shouldEnforceAuthAndOwnerAndReturnProfile() throws Exception {
-        // Missing credentials -> 401
         mockMvc.perform(get("/api/v1/trainees/John.Smith"))
                 .andExpect(status().isUnauthorized());
 
-        // Valid owner -> 200
         when(traineeService.getProfile("John.Smith")).thenReturn(new TraineeProfileResponse(
                 "John", "Smith", LocalDate.of(1998, 5, 15), "123 Main St", true,
                 List.of(new TrainerSummaryResponse("Michael.Brown", "Michael", "Brown", "FITNESS"))
@@ -121,7 +119,6 @@ class TraineeControllerTest {
                 .andExpect(jsonPath("$.firstName").value("John"))
                 .andExpect(jsonPath("$.trainers[0].username").value("Michael.Brown"));
 
-        // Different authenticated user -> 403
         doThrow(new AccessDeniedException("Forbidden"))
                 .when(authService).verifyOwner("Other.User", "John.Smith");
 
@@ -202,7 +199,6 @@ class TraineeControllerTest {
                 .andExpect(jsonPath("$[0].trainingName").value("Yoga Flow"))
                 .andExpect(jsonPath("$[0].trainerName").value("Sara Lee"));
 
-        // Non-idempotent PATCH conflict -> 409
         doThrow(new InvalidStateException("Trainee is already active"))
                 .when(traineeService).updateActivationStatus(eq("John.Smith"), any());
 
@@ -213,7 +209,6 @@ class TraineeControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.status").value(409));
 
-        // Missing entity -> 404
         when(traineeService.getProfile("Ghost")).thenThrow(new EntityNotFoundException("Trainee not found: Ghost"));
         mockMvc.perform(get("/api/v1/trainees/Ghost")
                         .header(HttpHeaders.AUTHORIZATION, basicAuth("Ghost", "Pass123456")))

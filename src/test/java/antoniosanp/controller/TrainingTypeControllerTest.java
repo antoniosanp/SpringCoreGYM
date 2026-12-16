@@ -1,7 +1,7 @@
-package controller;
+package antoniosanp.controller;
 
-import dto.response.TrainingTypeResponse;
-import exception.GlobalExceptionHandler;
+import antoniosanp.dto.response.TrainingTypeResponse;
+import antoniosanp.exception.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -11,11 +11,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import service.AuthService;
-import service.TrainingTypeService;
+import antoniosanp.service.AuthService;
+import antoniosanp.service.TrainingTypeService;
 import tools.jackson.databind.json.JsonMapper;
-import web.AuthInterceptor;
-import web.TransactionLoggingFilter;
+import antoniosanp.web.AuthInterceptor;
+import antoniosanp.web.TransactionLoggingFilter;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;

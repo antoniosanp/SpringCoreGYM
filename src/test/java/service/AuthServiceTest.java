@@ -1,18 +1,21 @@
 package service;
 
-import dao.TraineeDao;
-import dao.TrainerDao;
-import dao.UserDao;
-import domain.Trainee;
-import domain.Trainer;
-import domain.TrainingType;
 import domain.User;
+import dto.request.ChangeLoginRequest;
+import exception.AccessDeniedException;
 import exception.AuthenticationException;
+import exception.ValidationException;
+import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import repository.UserRepository;
+import validation.EntityValidator;
 
 import java.util.Optional;
 
@@ -22,81 +25,64 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
 
-    @Mock
-    private TraineeDao traineeDao;
+    private static ValidatorFactory validatorFactory;
 
     @Mock
-    private TrainerDao trainerDao;
-
-    @Mock
-    private UserDao userDao;
+    private UserRepository userRepository;
 
     private AuthService authService;
 
+    @BeforeAll
+    static void initValidator() {
+        validatorFactory = Validation.buildDefaultValidatorFactory();
+    }
+
+    @AfterAll
+    static void closeValidator() {
+        if (validatorFactory != null) {
+            validatorFactory.close();
+        }
+    }
+
     @BeforeEach
     void setUp() {
-        authService = new AuthService();
-        authService.setTraineeDao(traineeDao);
-        authService.setTrainerDao(trainerDao);
-        authService.setUserDao(userDao);
+        EntityValidator entityValidator = new EntityValidator();
+        entityValidator.setValidator(validatorFactory.getValidator());
+        authService = new AuthService(userRepository, entityValidator);
     }
 
     @Test
-    void matchTraineeCredentials_shouldReturnTrueOnlyWhenUsernameAndPasswordMatch() {
-        User user = new User(1L, "John", "Smith", "John.Smith", "secret1234", true);
-        Trainee trainee = new Trainee(1L, null, null, user);
-        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(trainee));
-        when(traineeDao.findByUsername("Unknown.User")).thenReturn(Optional.empty());
+    void authenticateUser_shouldSucceedForValidCredentialsAndFailOtherwise() {
+        User user = new User(1L, "John", "Smith", "John.Smith", "Secret1234", true);
+        when(userRepository.findByUsername("John.Smith")).thenReturn(Optional.of(user));
 
-        assertTrue(authService.matchTraineeCredentials("John.Smith", "secret1234"));
-        assertFalse(authService.matchTraineeCredentials("John.Smith", "wrong"));
-        assertFalse(authService.matchTraineeCredentials("Unknown.User", "secret1234"));
-        assertFalse(authService.matchTraineeCredentials(null, "secret1234"));
-        assertFalse(authService.matchTraineeCredentials("John.Smith", " "));
+        assertDoesNotThrow(() -> authService.authenticateUser("John.Smith", "Secret1234"));
+        assertThrows(AuthenticationException.class, () -> authService.authenticateUser("John.Smith", "WrongPass"));
+        assertThrows(AuthenticationException.class, () -> authService.authenticateUser(" ", "Secret1234"));
+        assertThrows(AuthenticationException.class, () -> authService.authenticateUser("John.Smith", null));
     }
 
     @Test
-    void matchTrainerCredentials_shouldReturnTrueOnlyWhenUsernameAndPasswordMatch() {
-        User user = new User(2L, "Mike", "Brown", "Mike.Brown", "trainer123", true);
-        Trainer trainer = new Trainer(1L, new TrainingType(1L, "FITNESS"), user);
-        when(trainerDao.findByUsername("Mike.Brown")).thenReturn(Optional.of(trainer));
+    void changePassword_shouldUpdatePasswordAndRejectSamePassword() {
+        User user = new User(1L, "John", "Smith", "John.Smith", "OldPass123", true);
+        when(userRepository.findByUsername("John.Smith")).thenReturn(Optional.of(user));
+        when(userRepository.save(user)).thenReturn(user);
 
-        assertTrue(authService.matchTrainerCredentials("Mike.Brown", "trainer123"));
-        assertFalse(authService.matchTrainerCredentials("Mike.Brown", "wrong"));
-        assertFalse(authService.matchTrainerCredentials("", "trainer123"));
+        authService.changePassword(new ChangeLoginRequest("John.Smith", "OldPass123", "NewPass456"));
+
+        assertEquals("NewPass456", user.getPassword());
+        verify(userRepository).save(user);
+
+        assertThrows(ValidationException.class, () ->
+                authService.changePassword(new ChangeLoginRequest("John.Smith", "NewPass456", "NewPass456")));
+        assertThrows(AuthenticationException.class, () ->
+                authService.changePassword(new ChangeLoginRequest("John.Smith", "WrongOld", "Another999")));
     }
 
     @Test
-    void authenticateTrainee_shouldPassOnValidAndThrowOnInvalid() {
-        User user = new User(1L, "John", "Smith", "John.Smith", "secret1234", true);
-        Trainee trainee = new Trainee(1L, null, null, user);
-        when(traineeDao.findByUsername("John.Smith")).thenReturn(Optional.of(trainee));
-
-        assertDoesNotThrow(() -> authService.authenticateTrainee("John.Smith", "secret1234"));
-        assertThrows(AuthenticationException.class,
-                () -> authService.authenticateTrainee("John.Smith", "badPassword"));
-    }
-
-    @Test
-    void authenticateTrainer_shouldPassOnValidAndThrowOnInvalid() {
-        User user = new User(2L, "Mike", "Brown", "Mike.Brown", "trainer123", true);
-        Trainer trainer = new Trainer(1L, new TrainingType(1L, "YOGA"), user);
-        when(trainerDao.findByUsername("Mike.Brown")).thenReturn(Optional.of(trainer));
-
-        assertDoesNotThrow(() -> authService.authenticateTrainer("Mike.Brown", "trainer123"));
-        assertThrows(AuthenticationException.class,
-                () -> authService.authenticateTrainer("Mike.Brown", "badPassword"));
-    }
-
-    @Test
-    void authenticateUser_shouldPassOnValidAndThrowOnInvalid() {
-        User user = new User(1L, "John", "Smith", "John.Smith", "secret1234", true);
-        when(userDao.findByUsername("John.Smith")).thenReturn(Optional.of(user));
-
-        assertDoesNotThrow(() -> authService.authenticateUser("John.Smith", "secret1234"));
-        assertThrows(AuthenticationException.class,
-                () -> authService.authenticateUser("John.Smith", "wrong"));
-        assertThrows(AuthenticationException.class,
-                () -> authService.authenticateUser(null, "secret1234"));
+    void verifyOwner_shouldAllowMatchingUserAndDenyDifferentUser() {
+        assertDoesNotThrow(() -> authService.verifyOwner("John.Smith", "John.Smith"));
+        assertThrows(AccessDeniedException.class, () -> authService.verifyOwner("Jane.Doe", "John.Smith"));
+        assertThrows(AccessDeniedException.class, () -> authService.verifyOwner(null, "John.Smith"));
     }
 }

@@ -1,86 +1,73 @@
 package service;
 
-import dao.TraineeDao;
-import dao.TrainerDao;
-import dao.UserDao;
+import domain.User;
+import dto.request.ChangeLoginRequest;
+import exception.AccessDeniedException;
 import exception.AuthenticationException;
+import exception.ValidationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import repository.UserRepository;
+import validation.EntityValidator;
 
 @Service
 public class AuthService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
 
-    private TraineeDao traineeDao;
-    private TrainerDao trainerDao;
-    private UserDao userDao;
+    private final UserRepository userRepository;
+    private final EntityValidator entityValidator;
 
-    @Autowired
-    public void setTraineeDao(TraineeDao traineeDao) {
-        this.traineeDao = traineeDao;
-    }
-
-    @Autowired
-    public void setTrainerDao(TrainerDao trainerDao) {
-        this.trainerDao = trainerDao;
-    }
-
-    @Autowired
-    public void setUserDao(UserDao userDao) {
-        this.userDao = userDao;
+    public AuthService(UserRepository userRepository, EntityValidator entityValidator) {
+        this.userRepository = userRepository;
+        this.entityValidator = entityValidator;
     }
 
     @Transactional(readOnly = true)
-    public boolean matchTraineeCredentials(String username, String password) {
+    public boolean matchCredentials(String username, String password) {
         if (username == null || username.isBlank() || password == null || password.isBlank()) {
             return false;
         }
-        return traineeDao.findByUsername(username)
-                .map(trainee -> trainee.getUser() != null && password.equals(trainee.getUser().getPassword()))
+        return userRepository.findByUsername(username)
+                .map(user -> password.equals(user.getPassword()))
                 .orElse(false);
-    }
-
-    @Transactional(readOnly = true)
-    public boolean matchTrainerCredentials(String username, String password) {
-        if (username == null || username.isBlank() || password == null || password.isBlank()) {
-            return false;
-        }
-        return trainerDao.findByUsername(username)
-                .map(trainer -> trainer.getUser() != null && password.equals(trainer.getUser().getPassword()))
-                .orElse(false);
-    }
-
-    @Transactional(readOnly = true)
-    public void authenticateTrainee(String username, String password) {
-        if (!matchTraineeCredentials(username, password)) {
-            log.warn("Trainee authentication failed for username={}", username);
-            throw new AuthenticationException("Invalid trainee credentials for username: " + username);
-        }
-    }
-
-    @Transactional(readOnly = true)
-    public void authenticateTrainer(String username, String password) {
-        if (!matchTrainerCredentials(username, password)) {
-            log.warn("Trainer authentication failed for username={}", username);
-            throw new AuthenticationException("Invalid trainer credentials for username: " + username);
-        }
     }
 
     @Transactional(readOnly = true)
     public void authenticateUser(String username, String password) {
-        boolean matched = username != null && !username.isBlank()
-                && password != null && !password.isBlank()
-                && userDao.findByUsername(username)
-                .map(user -> password.equals(user.getPassword()))
-                .orElse(false);
-
-        if (!matched) {
-            log.warn("User authentication failed for username={}", username);
+        if (!matchCredentials(username, password)) {
+            log.warn("Authentication failed for username={}", username);
             throw new AuthenticationException("Invalid credentials for username: " + username);
+        }
+    }
+
+    @Transactional
+    public void changePassword(ChangeLoginRequest request) {
+        if (request == null) {
+            throw new ValidationException("Change login request cannot be null");
+        }
+        authenticateUser(request.username(), request.oldPassword());
+
+        if (request.oldPassword().equals(request.newPassword())) {
+            throw new ValidationException("New password must be different from the old password");
+        }
+
+        User user = userRepository.findByUsername(request.username())
+                .orElseThrow(() -> new AuthenticationException("Invalid credentials for username: " + request.username()));
+        user.setPassword(request.newPassword());
+        entityValidator.validate(user);
+
+        userRepository.save(user);
+        log.info("Password changed successfully for username={}", request.username());
+    }
+
+    public void verifyOwner(String authenticatedUsername, String targetUsername) {
+        if (authenticatedUsername == null || !authenticatedUsername.equals(targetUsername)) {
+            log.warn("Forbidden access attempt: authenticatedUser={} tried to access targetUser={}",
+                    authenticatedUsername, targetUsername);
+            throw new AccessDeniedException("You are not authorized to access resources of user: " + targetUsername);
         }
     }
 }

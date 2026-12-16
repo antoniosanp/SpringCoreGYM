@@ -7,8 +7,9 @@ import org.springframework.context.annotation.PropertySource;
 import org.springframework.context.support.PropertySourcesPlaceholderConfigurer;
 
 @Configuration
-@ComponentScan(basePackages = {"config", "dao", "service", "facade", "util", "validation"})
+@ComponentScan(basePackages = {"config", "service", "mapper", "util", "validation"})
 @PropertySource("classpath:application.properties")
+@PropertySource(value = "file:.env", ignoreResourceNotFound = true)
 public class AppConfig {
 
     @Bean

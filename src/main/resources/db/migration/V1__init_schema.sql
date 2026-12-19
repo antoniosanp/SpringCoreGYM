@@ -1,4 +1,4 @@
--- Schema
+-- V1: Initial Gym CRM Schema & Training Types Catalog
 
 CREATE TABLE IF NOT EXISTS users (
     id         BIGSERIAL    PRIMARY KEY,

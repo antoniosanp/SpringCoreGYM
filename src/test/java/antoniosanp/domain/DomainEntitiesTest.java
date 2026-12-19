@@ -2,6 +2,7 @@ package antoniosanp.domain;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
@@ -100,5 +101,34 @@ class DomainEntitiesTest {
         assertNotEquals(tr1, "other");
         assertEquals(tr1.hashCode(), tr2.hashCode());
         assertTrue(tr1.toString().contains("Cardio"));
+    }
+
+    @Test
+    void revokedToken_shouldImplementEqualityAccessorsAndToString() {
+        Instant now = Instant.parse("2026-12-19T18:00:00Z");
+        Instant exp = now.plusSeconds(900);
+
+        RevokedToken rt1 = new RevokedToken(1L, "jti-1", "John.Smith", TokenType.ACCESS, exp, now);
+        RevokedToken rt1Copy = new RevokedToken(1L, "jti-1", "John.Smith", TokenType.ACCESS, exp, now);
+        RevokedToken rt2 = new RevokedToken(2L, "jti-2", "John.Smith", TokenType.REFRESH, exp, now);
+        RevokedToken transientToken = new RevokedToken();
+        transientToken.setJti("jti-3");
+        transientToken.setUsername("Sara.Lee");
+        transientToken.setTokenType(TokenType.REFRESH);
+        transientToken.setExpiresAt(exp);
+        transientToken.setRevokedAt(now);
+
+        assertEquals(rt1, rt1);
+        assertEquals(rt1, rt1Copy);
+        assertNotEquals(rt1, rt2);
+        assertNotEquals(rt1, transientToken);
+        assertNotEquals(rt1, "other");
+        assertEquals(rt1.hashCode(), rt2.hashCode());
+        assertEquals("jti-3", transientToken.getJti());
+        assertEquals("Sara.Lee", transientToken.getUsername());
+        assertEquals(TokenType.REFRESH, transientToken.getTokenType());
+        assertEquals(exp, transientToken.getExpiresAt());
+        assertEquals(now, transientToken.getRevokedAt());
+        assertTrue(rt1.toString().contains("jti-1"));
     }
 }

@@ -29,10 +29,10 @@ public class TraineeMapper {
         return new Trainee(null, request.dateOfBirth(), request.address(), user);
     }
 
-    public RegistrationResponse toRegistrationResponse(Trainee trainee) {
+    public RegistrationResponse toRegistrationResponse(Trainee trainee, String rawPassword) {
         return new RegistrationResponse(
                 trainee.getUser().getUsername(),
-                trainee.getUser().getPassword()
+                rawPassword
         );
     }
 

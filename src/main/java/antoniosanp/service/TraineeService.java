@@ -18,6 +18,7 @@ import antoniosanp.mapper.TraineeMapper;
 import antoniosanp.mapper.TrainerMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import antoniosanp.monitoring.metrics.GymMetrics;
@@ -44,6 +45,7 @@ public class TraineeService {
     private final TraineeMapper traineeMapper;
     private final TrainerMapper trainerMapper;
     private final CredentialsGenerator credentialsGenerator;
+    private final PasswordEncoder passwordEncoder;
     private final EntityValidator entityValidator;
     private final GymMetrics gymMetrics;
 
@@ -54,6 +56,7 @@ public class TraineeService {
             TraineeMapper traineeMapper,
             TrainerMapper trainerMapper,
             CredentialsGenerator credentialsGenerator,
+            PasswordEncoder passwordEncoder,
             EntityValidator entityValidator,
             GymMetrics gymMetrics
     ) {
@@ -63,6 +66,7 @@ public class TraineeService {
         this.traineeMapper = traineeMapper;
         this.trainerMapper = trainerMapper;
         this.credentialsGenerator = credentialsGenerator;
+        this.passwordEncoder = passwordEncoder;
         this.entityValidator = entityValidator;
         this.gymMetrics = gymMetrics;
     }
@@ -78,9 +82,10 @@ public class TraineeService {
 
         String baseUsername = user.getFirstName() + "." + user.getLastName();
         List<String> existingUsernames = userRepository.findUsernamesStartingWith(baseUsername);
+        String rawPassword = credentialsGenerator.generatePassword();
 
         user.setUsername(credentialsGenerator.generateUsername(user.getFirstName(), user.getLastName(), existingUsernames));
-        user.setPassword(credentialsGenerator.generatePassword());
+        user.setPassword(passwordEncoder.encode(rawPassword));
         user.setIsActive(true);
 
         entityValidator.validate(trainee);
@@ -88,7 +93,7 @@ public class TraineeService {
         Trainee saved = traineeRepository.save(trainee);
         gymMetrics.recordTraineeRegistration();
         log.info("Registered Trainee profile: id={}, username={}", saved.getId(), saved.getUser().getUsername());
-        return traineeMapper.toRegistrationResponse(saved);
+        return traineeMapper.toRegistrationResponse(saved, rawPassword);
     }
 
     @Transactional(readOnly = true)

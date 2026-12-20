@@ -117,21 +117,39 @@ public class GlobalExceptionHandler {
         return buildResponse(HttpStatus.BAD_REQUEST, ex.getMessage(), request, null);
     }
 
-    @ExceptionHandler(AuthenticationException.class)
+    @ExceptionHandler({
+            AuthenticationException.class,
+            org.springframework.security.core.AuthenticationException.class
+    })
     public ResponseEntity<ErrorResponse> handleAuthentication(
-            AuthenticationException ex,
+            RuntimeException ex,
             HttpServletRequest request
     ) {
         log.warn("Authentication failed on {}: {}", request.getRequestURI(), ex.getMessage());
         ErrorResponse body = createErrorResponse(HttpStatus.UNAUTHORIZED, ex.getMessage(), request, null);
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .header(HttpHeaders.WWW_AUTHENTICATE, "Basic realm=\"GymCRM\"")
+                .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
                 .body(body);
     }
 
-    @ExceptionHandler(AccessDeniedException.class)
+    @ExceptionHandler(AccountLockedException.class)
+    public ResponseEntity<ErrorResponse> handleAccountLocked(
+            AccountLockedException ex,
+            HttpServletRequest request
+    ) {
+        log.warn("Account locked on {}: {}", request.getRequestURI(), ex.getMessage());
+        ErrorResponse body = createErrorResponse(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), request, null);
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()))
+                .body(body);
+    }
+
+    @ExceptionHandler({
+            AccessDeniedException.class,
+            org.springframework.security.access.AccessDeniedException.class
+    })
     public ResponseEntity<ErrorResponse> handleAccessDenied(
-            AccessDeniedException ex,
+            RuntimeException ex,
             HttpServletRequest request
     ) {
         log.warn("Access denied on {}: {}", request.getRequestURI(), ex.getMessage());

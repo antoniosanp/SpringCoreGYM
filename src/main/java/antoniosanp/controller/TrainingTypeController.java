@@ -32,7 +32,7 @@ public class TrainingTypeController {
     @Operation(
             summary = "Get Training Types",
             description = "Returns the constant list of available Training Types",
-            security = @SecurityRequirement(name = OpenApiConfig.BASIC_AUTH_SCHEME)
+            security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH_SCHEME)
     )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Training types retrieved"),

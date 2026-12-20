@@ -26,8 +26,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import antoniosanp.repository.TraineeRepository;
 import antoniosanp.repository.TrainerRepository;
 import antoniosanp.repository.UserRepository;
@@ -57,6 +60,7 @@ class TraineeServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    private PasswordEncoder passwordEncoder;
     private TraineeService traineeService;
 
     @BeforeAll
@@ -76,6 +80,7 @@ class TraineeServiceTest {
         EntityValidator entityValidator = new EntityValidator();
         entityValidator.setValidator(validatorFactory.getValidator());
 
+        passwordEncoder = new BCryptPasswordEncoder(4);
         GymMetrics gymMetrics = new GymMetrics(new SimpleMeterRegistry(), traineeRepository, trainerRepository);
 
         traineeService = new TraineeService(
@@ -85,13 +90,14 @@ class TraineeServiceTest {
                 new TraineeMapper(),
                 new TrainerMapper(),
                 new CredentialsGenerator(),
+                passwordEncoder,
                 entityValidator,
                 gymMetrics
         );
     }
 
     @Test
-    void register_shouldGenerateSerialUsernameAndTenCharPassword() {
+    void register_shouldGenerateSerialUsernameReturnTenCharRawPasswordAndPersistBcryptHash() {
         when(userRepository.findUsernamesStartingWith("John.Smith"))
                 .thenReturn(List.of("John.Smith", "John.Smith1"));
         when(traineeRepository.save(any(Trainee.class))).thenAnswer(inv -> {
@@ -107,7 +113,14 @@ class TraineeServiceTest {
         assertEquals("John.Smith2", res.username());
         assertNotNull(res.password());
         assertEquals(10, res.password().length());
-        verify(traineeRepository).save(any(Trainee.class));
+
+        ArgumentCaptor<Trainee> captor = ArgumentCaptor.forClass(Trainee.class);
+        verify(traineeRepository).save(captor.capture());
+        String storedPassword = captor.getValue().getUser().getPassword();
+        assertNotEquals(res.password(), storedPassword);
+        assertEquals(60, storedPassword.length());
+        assertTrue(storedPassword.startsWith("$2a$"));
+        assertTrue(passwordEncoder.matches(res.password(), storedPassword));
     }
 
     @Test

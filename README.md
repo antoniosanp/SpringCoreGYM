@@ -6,16 +6,23 @@
 docker compose up -d
 ```
 
-If running for the first time (or resetting volumes to initialize both `gym_crm_dev` and `gym_crm_test` databases):
+Migrations (`V1__init_schema.sql`, `V2__create_revoked_tokens.sql`) are applied by Flyway on startup. To reset local volumes:
 
 ```bash
 docker compose down -v && docker compose up -d
 ```
 
-## 2. Run Tests & Start the App
+## 2. Environment Variables (`.env`)
+
+- **Database & Flyway:** `DEV_DB_*`, `TEST_DB_*`, `PROD_DB_*`, `PROD_FLYWAY_URL`, `FLYWAY_ENABLED`, `FLYWAY_BASELINE_ON_MIGRATE`, `FLYWAY_BASELINE_VERSION`.
+- **JWT & Blacklist:** `JWT_SECRET`, `JWT_ACCESS_EXPIRATION_MS`, `JWT_REFRESH_EXPIRATION_MS`, `BLACKLIST_CLEANUP_CRON`.
+- **Brute force:** `BRUTE_FORCE_MAX_ATTEMPTS`, `BRUTE_FORCE_LOCK_DURATION_MINUTES`, `BRUTE_FORCE_MAX_TRACKED_USERS`.
+- **CORS:** `CORS_ALLOWED_ORIGINS`, `CORS_ALLOWED_METHODS`, `CORS_ALLOWED_HEADERS`, `CORS_EXPOSED_HEADERS`, `CORS_ALLOW_CREDENTIALS`, `CORS_MAX_AGE_SECONDS`.
+
+## 3. Run Tests & Start the App
 
 ```bash
-# Run unit and integration tests
+# Run tests
 mvn clean test
 
 # Start application (uses SPRING_PROFILES_ACTIVE from .env, default: dev)
@@ -27,40 +34,45 @@ SPRING_PROFILES_ACTIVE=test mvn spring-boot:run
 SPRING_PROFILES_ACTIVE=prod mvn spring-boot:run
 ```
 
-*(Note: Configuration values are read from `.env`. For `prod`, ensure `src/main/resources/db/init.sql` has been applied to the target PostgreSQL/Supabase instance).*
-
 ---
 
-## 3. Swagger UI & REST Endpoints
+## 4. Security, JWT Flow & REST Endpoints
 
 - **Swagger UI:** http://localhost:8080/swagger-ui/index.html
 - **OpenAPI JSON:** http://localhost:8080/v3/api-docs
 
-All `/api/v1/**` endpoints require HTTP Basic Auth (`Authorization: Basic ...` or `X-Username` / `X-Password` headers), except `POST /api/v1/trainees`, `POST /api/v1/trainers`, and `/api/v1/auth/login`.
+### Authentication
+- **Registration:** generates `FirstName.LastName` (numeric suffix on collision) and a 10-character password. The password is returned once; only its BCrypt hash is stored.
+- **Tokens:** registration and `POST /api/v1/auth/login` return `accessToken` and `refreshToken`. `POST /api/v1/auth/refresh` invalidates the used refresh token and issues a new pair.
+- **Logout:** `POST /api/v1/auth/logout` revokes the access token (and the optional `X-Refresh-Token` header) in `revoked_tokens`. A scheduled job deletes expired rows.
+- **Brute force:** 3 failed logins block the user for 5 minutes (`429` with `Retry-After`).
+- **Access:** all `/api/v1/**` endpoints require `Authorization: Bearer <accessToken>`, except registration, `POST /api/v1/auth/login` and `POST /api/v1/auth/refresh`.
 
-| Method | Endpoint |
-| :--- | :--- |
-| `POST` | `/api/v1/trainees` |
-| `POST` | `/api/v1/trainers` |
-| `GET` | `/api/v1/auth/login?username=...&password=...` |
-| `PUT` | `/api/v1/auth/login` |
-| `GET` | `/api/v1/trainees/{username}` |
-| `PUT` | `/api/v1/trainees/{username}` |
-| `DELETE` | `/api/v1/trainees/{username}` |
-| `PATCH` | `/api/v1/trainees/{username}/status` |
-| `GET` | `/api/v1/trainees/{username}/unassigned-trainers` |
-| `PUT` | `/api/v1/trainees/{username}/trainers` |
-| `GET` | `/api/v1/trainees/{username}/trainings` |
-| `GET` | `/api/v1/trainers/{username}` |
-| `PUT` | `/api/v1/trainers/{username}` |
-| `PATCH` | `/api/v1/trainers/{username}/status` |
-| `GET` | `/api/v1/trainers/{username}/trainings` |
-| `POST` | `/api/v1/trainings` |
-| `GET` | `/api/v1/training-types` |
+| Method | Endpoint | Auth |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/trainees` | Public (issues initial JWT pair) |
+| `POST` | `/api/v1/trainers` | Public (issues initial JWT pair) |
+| `POST` | `/api/v1/auth/login` | Public (issues JWT pair) |
+| `POST` | `/api/v1/auth/refresh` | Public (rotates single-use refresh token) |
+| `POST` | `/api/v1/auth/logout` | Bearer JWT |
+| `PUT` | `/api/v1/auth/login` | Bearer JWT (owner only) |
+| `GET` | `/api/v1/trainees/{username}` | Bearer JWT (owner only) |
+| `PUT` | `/api/v1/trainees/{username}` | Bearer JWT (owner only) |
+| `DELETE` | `/api/v1/trainees/{username}` | Bearer JWT (owner only) |
+| `PATCH` | `/api/v1/trainees/{username}/status` | Bearer JWT (owner only) |
+| `GET` | `/api/v1/trainees/{username}/unassigned-trainers` | Bearer JWT (owner only) |
+| `PUT` | `/api/v1/trainees/{username}/trainers` | Bearer JWT (owner only) |
+| `GET` | `/api/v1/trainees/{username}/trainings` | Bearer JWT (owner only) |
+| `GET` | `/api/v1/trainers/{username}` | Bearer JWT (owner only) |
+| `PUT` | `/api/v1/trainers/{username}` | Bearer JWT (owner only) |
+| `PATCH` | `/api/v1/trainers/{username}/status` | Bearer JWT (owner only) |
+| `GET` | `/api/v1/trainers/{username}/trainings` | Bearer JWT (owner only) |
+| `POST` | `/api/v1/trainings` | Bearer JWT |
+| `GET` | `/api/v1/training-types` | Bearer JWT |
 
 ---
 
-## 4. Actuator & Health Endpoints
+## 5. Actuator & Health Endpoints
 
 - **Actuator Index:** http://localhost:8080/actuator
 - **Full Health Check:** http://localhost:8080/actuator/health
@@ -73,7 +85,7 @@ All `/api/v1/**` endpoints require HTTP Basic Auth (`Authorization: Basic ...` o
 
 ---
 
-## 5. Prometheus & Sample Queries
+## 6. Prometheus & Sample Queries
 
 - **App Scrape Endpoint:** http://localhost:8080/actuator/prometheus
 - **Prometheus UI:** http://localhost:9091

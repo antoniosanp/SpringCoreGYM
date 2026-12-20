@@ -11,10 +11,9 @@ services:
       - "${POSTGRES_PORT}:5432"
     volumes:
       - gym_pgdata:/var/lib/postgresql/data
-      - ./src/main/resources/db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     configs:
       - source: postgres_test_db_sql
-        target: /docker-entrypoint-initdb.d/02-init-test-db.sql
+        target: /docker-entrypoint-initdb.d/01-init-test-db.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
@@ -40,8 +39,6 @@ configs:
   postgres_test_db_sql:
     content: |
       CREATE DATABASE gym_crm_test;
-      \connect gym_crm_test
-      \i /docker-entrypoint-initdb.d/01-init.sql
   prometheus_config:
     content: |
       global:

@@ -1,8 +1,14 @@
 package antoniosanp.integration;
 
+import antoniosanp.domain.RevokedToken;
+import antoniosanp.domain.TokenType;
+import antoniosanp.domain.User;
+import antoniosanp.dto.response.AuthTokenResponse;
 import antoniosanp.dto.response.RegistrationResponse;
+import antoniosanp.repository.RevokedTokenRepository;
 import antoniosanp.repository.UserRepository;
-import antoniosanp.web.AuthInterceptor;
+import antoniosanp.security.JwtLogoutHandler;
+import antoniosanp.service.TokenBlacklistService;
 import antoniosanp.web.TransactionLoggingFilter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,6 +18,9 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -21,8 +30,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 import javax.sql.DataSource;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
+import java.time.Instant;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
@@ -39,20 +47,24 @@ class GymRestIntegrationTest {
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
             .withDatabaseName("gym_crm_test")
             .withUsername("gym_user")
-            .withPassword("gym_password")
-            .withInitScript("db/init.sql");
+            .withPassword("gym_password");
 
     static {
         POSTGRES.start();
     }
 
     @DynamicPropertySource
-    static void registerDatabaseProperties(DynamicPropertyRegistry registry) {
+    static void registerProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("spring.datasource.driver-class-name", POSTGRES::getDriverClassName);
         registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
+        registry.add("spring.flyway.enabled", () -> "true");
+        registry.add("gym.security.jwt.secret",
+                () -> "testcontainers-hs256-signing-secret-key-min-32-bytes-long-2026");
+        registry.add("gym.security.cors.allowed-origins",
+                () -> "http://localhost:3000,http://localhost:4200");
     }
 
     @Autowired
@@ -65,32 +77,51 @@ class GymRestIntegrationTest {
     private UserRepository userRepository;
 
     @Autowired
+    private RevokedTokenRepository revokedTokenRepository;
+
+    @Autowired
+    private TokenBlacklistService tokenBlacklistService;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
+    @Autowired
     private JsonMapper jsonMapper;
 
     @BeforeEach
     void setUp() {
+        SecurityContextHolder.clearContext();
+        TestSecurityContextHolder.clearContext();
         JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
-        jdbcTemplate.execute("TRUNCATE TABLE trainings, trainee_trainer, trainees, trainers, users RESTART IDENTITY CASCADE");
+        jdbcTemplate.execute(
+                "TRUNCATE TABLE revoked_tokens, trainings, trainee_trainer, trainees, trainers, users RESTART IDENTITY CASCADE"
+        );
     }
 
     @Test
-    void openApiDocsAndConstantTrainingTypes_shouldBeAccessible() throws Exception {
+    void openApiDocsAndConstantTrainingTypes_shouldExposeBearerSchemeAndEnforceJwtAuth() throws Exception {
         mockMvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.openapi").exists())
                 .andExpect(jsonPath("$.info.title").value("Gym CRM REST API"))
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.scheme").value("bearer"))
+                .andExpect(jsonPath("$.components.securitySchemes.bearerAuth.bearerFormat").value("JWT"))
+                .andExpect(jsonPath("$.paths['/api/v1/auth/logout']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/trainees']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/trainers']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/trainings']").exists())
                 .andExpect(jsonPath("$.paths['/api/v1/training-types']").exists());
 
         mockMvc.perform(get("/api/v1/training-types"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
 
         RegistrationResponse trainee = registerTrainee("John", "Smith", "1998-05-15", "123 Main St");
+        assertNotNull(trainee.accessToken());
+        assertNotNull(trainee.refreshToken());
 
         mockMvc.perform(get("/api/v1/training-types")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth(trainee.username(), trainee.password()))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(trainee.accessToken()))
                         .header(TransactionLoggingFilter.HEADER_TRANSACTION_ID, "tx-catalog-1"))
                 .andExpect(status().isOk())
                 .andExpect(header().string(TransactionLoggingFilter.HEADER_TRANSACTION_ID, "tx-catalog-1"))
@@ -99,7 +130,7 @@ class GymRestIntegrationTest {
     }
 
     @Test
-    void fullAuthProfileUpdateStatusAndReadOnlySpecializationFlow_shouldPersistInPostgres() throws Exception {
+    void fullAuthBcryptHashingProfileUpdateStatusAndReadOnlySpecializationFlow_shouldPersistInPostgres() throws Exception {
         RegistrationResponse firstTrainee = registerTrainee("John", "Smith", "1998-05-15", "123 Main St");
         RegistrationResponse secondTrainee = registerTrainee("John", "Smith", "2000-08-20", "456 Oak St");
 
@@ -107,42 +138,74 @@ class GymRestIntegrationTest {
         assertEquals("John.Smith1", secondTrainee.username());
         assertEquals(10, firstTrainee.password().length());
 
+        User storedUser = userRepository.findByUsername(firstTrainee.username()).orElseThrow();
+        assertNotEquals(firstTrainee.password(), storedUser.getPassword());
+        assertEquals(60, storedUser.getPassword().length());
+        assertTrue(storedUser.getPassword().startsWith("$2a$"));
+        assertTrue(passwordEncoder.matches(firstTrainee.password(), storedUser.getPassword()));
+
         // Login
-        mockMvc.perform(get("/api/v1/auth/login")
-                        .param("username", firstTrainee.username())
-                        .param("password", firstTrainee.password()))
-                .andExpect(status().isOk());
+        AuthTokenResponse loginTokens = login(firstTrainee.username(), firstTrainee.password());
+        assertNotNull(loginTokens.accessToken());
+        assertNotNull(loginTokens.refreshToken());
+        assertEquals("Bearer", loginTokens.tokenType());
 
-        mockMvc.perform(get("/api/v1/auth/login")
-                        .param("username", firstTrainee.username())
-                        .param("password", "WrongPassword"))
-                .andExpect(status().isUnauthorized());
-
-        // Change Password
-        String newPass = "UpdatedPass123";
-        mockMvc.perform(put("/api/v1/auth/login")
+        mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
                                   "username": "%s",
-                                  "oldPassword": "%s",
-                                  "newPassword": "%s"
+                                  "password": "WrongPassword"
                                 }
-                                """.formatted(firstTrainee.username(), firstTrainee.password(), newPass)))
-                .andExpect(status().isOk());
-
-        mockMvc.perform(get("/api/v1/trainees/" + firstTrainee.username())
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth(firstTrainee.username(), firstTrainee.password())))
+                                """.formatted(firstTrainee.username())))
                 .andExpect(status().isUnauthorized());
 
+        // Change Password
+        String newPass = "UpdatedPass123";
+        String changeBody = """
+                {
+                  "username": "%s",
+                  "oldPassword": "%s",
+                  "newPassword": "%s"
+                }
+                """.formatted(firstTrainee.username(), firstTrainee.password(), newPass);
+
+        mockMvc.perform(put("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(changeBody))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(put("/api/v1/auth/login")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(secondTrainee.accessToken()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(changeBody))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/v1/auth/login")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(loginTokens.accessToken()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(changeBody))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "%s",
+                                  "password": "%s"
+                                }
+                                """.formatted(firstTrainee.username(), firstTrainee.password())))
+                .andExpect(status().isUnauthorized());
+
+        AuthTokenResponse reloginTokens = login(firstTrainee.username(), newPass);
+
         mockMvc.perform(get("/api/v1/trainees/" + firstTrainee.username())
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth(secondTrainee.username(), secondTrainee.password())))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(secondTrainee.accessToken())))
                 .andExpect(status().isForbidden());
 
         // Trainee Profile & Status
         mockMvc.perform(put("/api/v1/trainees/" + firstTrainee.username())
-                        .header(AuthInterceptor.HEADER_USERNAME, firstTrainee.username())
-                        .header(AuthInterceptor.HEADER_PASSWORD, newPass)
+                        .header(HttpHeaders.AUTHORIZATION, bearer(reloginTokens.accessToken()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -159,13 +222,13 @@ class GymRestIntegrationTest {
                 .andExpect(jsonPath("$.address").value("789 Pine Rd"));
 
         mockMvc.perform(patch("/api/v1/trainees/" + firstTrainee.username() + "/status")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth(firstTrainee.username(), newPass))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(reloginTokens.accessToken()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"isActive\": true}"))
                 .andExpect(status().isConflict());
 
         mockMvc.perform(patch("/api/v1/trainees/" + firstTrainee.username() + "/status")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth(firstTrainee.username(), newPass))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(reloginTokens.accessToken()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"isActive\": false}"))
                 .andExpect(status().isOk());
@@ -174,12 +237,12 @@ class GymRestIntegrationTest {
         RegistrationResponse trainer = registerTrainer("Michael", "Brown", "FITNESS");
 
         mockMvc.perform(get("/api/v1/trainers/" + trainer.username())
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth(trainer.username(), trainer.password())))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(trainer.accessToken())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.specialization").value("FITNESS"));
 
         mockMvc.perform(put("/api/v1/trainers/" + trainer.username())
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth(trainer.username(), trainer.password()))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(trainer.accessToken()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -194,7 +257,7 @@ class GymRestIntegrationTest {
                 .andExpect(jsonPath("$.message", containsString("read-only")));
 
         mockMvc.perform(put("/api/v1/trainers/" + trainer.username())
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth(trainer.username(), trainer.password()))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(trainer.accessToken()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -210,13 +273,13 @@ class GymRestIntegrationTest {
                 .andExpect(jsonPath("$.specialization").value("FITNESS"));
 
         mockMvc.perform(patch("/api/v1/trainers/" + trainer.username() + "/status")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth(trainer.username(), trainer.password()))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(trainer.accessToken()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"isActive\": false}"))
                 .andExpect(status().isOk());
 
         mockMvc.perform(patch("/api/v1/trainers/" + trainer.username() + "/status")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth(trainer.username(), trainer.password()))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(trainer.accessToken()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"isActive\": false}"))
                 .andExpect(status().isConflict());
@@ -230,12 +293,12 @@ class GymRestIntegrationTest {
         RegistrationResponse inactiveZumba = registerTrainer("Carlos", "Diaz", "ZUMBA");
 
         mockMvc.perform(patch("/api/v1/trainers/" + inactiveZumba.username() + "/status")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth(inactiveZumba.username(), inactiveZumba.password()))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(inactiveZumba.accessToken()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"isActive\": false}"))
                 .andExpect(status().isOk());
 
-        String traineeAuth = basicAuth(trainee.username(), trainee.password());
+        String traineeAuth = bearer(trainee.accessToken());
 
         // Trainer Assignments
         mockMvc.perform(put("/api/v1/trainees/" + trainee.username() + "/trainers")
@@ -303,7 +366,7 @@ class GymRestIntegrationTest {
                         .param("periodTo", "2026-04-01"))
                 .andExpect(status().isBadRequest());
 
-        String trainerAuth = basicAuth(activeFitness.username(), activeFitness.password());
+        String trainerAuth = bearer(activeFitness.accessToken());
         mockMvc.perform(get("/api/v1/trainers/" + activeFitness.username() + "/trainings")
                         .header(HttpHeaders.AUTHORIZATION, trainerAuth)
                         .param("traineeName", "Elena"))
@@ -319,6 +382,10 @@ class GymRestIntegrationTest {
 
         assertTrue(userRepository.findByUsername(trainee.username()).isEmpty());
 
+        mockMvc.perform(get("/api/v1/training-types")
+                        .header(HttpHeaders.AUTHORIZATION, traineeAuth))
+                .andExpect(status().isUnauthorized());
+
         mockMvc.perform(get("/api/v1/trainers/" + activeFitness.username() + "/trainings")
                         .header(HttpHeaders.AUTHORIZATION, trainerAuth))
                 .andExpect(status().isOk())
@@ -328,6 +395,108 @@ class GymRestIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, trainerAuth))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.firstName").value("Mike"));
+    }
+
+    @Test
+    void jwtRefreshRotationLogoutBlacklistBruteForceAndCors_shouldWorkEndToEndInPostgres() throws Exception {
+        JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
+        Integer appliedMigrations = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE success = true",
+                Integer.class
+        );
+        assertEquals(2, appliedMigrations);
+
+        mockMvc.perform(options("/api/v1/trainees")
+                        .header(HttpHeaders.ORIGIN, "http://localhost:3000")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "Authorization,Content-Type"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000"))
+                .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, containsString("Authorization")));
+
+        RegistrationResponse registered = registerTrainee("Ana", "Torres", "1996-09-10", "Calle 10");
+
+        mockMvc.perform(get("/api/v1/training-types")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(registered.refreshToken())))
+                .andExpect(status().isUnauthorized());
+
+        MvcResult refreshResult = mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \"%s\"}".formatted(registered.refreshToken())))
+                .andExpect(status().isOk())
+                .andExpect(header().exists(HttpHeaders.AUTHORIZATION))
+                .andReturn();
+
+        AuthTokenResponse rotated = jsonMapper.readValue(
+                refreshResult.getResponse().getContentAsString(),
+                AuthTokenResponse.class
+        );
+        assertNotEquals(registered.accessToken(), rotated.accessToken());
+        assertNotEquals(registered.refreshToken(), rotated.refreshToken());
+        assertEquals(1L, revokedTokenRepository.count());
+
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \"%s\"}".formatted(registered.refreshToken())))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/auth/logout"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(rotated.accessToken()))
+                        .header(JwtLogoutHandler.HEADER_REFRESH_TOKEN, rotated.refreshToken()))
+                .andExpect(status().isOk());
+
+        assertEquals(3L, revokedTokenRepository.count());
+
+        mockMvc.perform(get("/api/v1/trainees/" + registered.username())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(rotated.accessToken())))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\": \"%s\"}".formatted(rotated.refreshToken())))
+                .andExpect(status().isUnauthorized());
+
+        revokedTokenRepository.save(new RevokedToken(
+                null,
+                "expired-jti-test",
+                registered.username(),
+                TokenType.ACCESS,
+                Instant.now().minusSeconds(60),
+                Instant.now().minusSeconds(120)
+        ));
+        assertEquals(4L, revokedTokenRepository.count());
+        int purged = tokenBlacklistService.purgeExpiredTokens();
+        assertEquals(1, purged);
+        assertEquals(3L, revokedTokenRepository.count());
+
+        RegistrationResponse targetUser = registerTrainer("Diego", "Luna", "RESISTANCE");
+        String wrongLoginJson = """
+                {
+                  "username": "%s",
+                  "password": "WrongPassword!"
+                }
+                """.formatted(targetUser.username());
+
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            mockMvc.perform(post("/api/v1/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(wrongLoginJson))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "%s",
+                                  "password": "%s"
+                                }
+                                """.formatted(targetUser.username(), targetUser.password())))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists(HttpHeaders.RETRY_AFTER));
     }
 
     @Test
@@ -346,18 +515,20 @@ class GymRestIntegrationTest {
         RegistrationResponse trainee = registerTrainee("Carlos", "Mendez", "1997-04-12", "Av Reforma");
         RegistrationResponse trainer = registerTrainer("Laura", "Gomez", "YOGA");
 
-        mockMvc.perform(get("/api/v1/auth/login")
-                        .param("username", trainee.username())
-                        .param("password", trainee.password()))
-                .andExpect(status().isOk());
+        login(trainee.username(), trainee.password());
 
-        mockMvc.perform(get("/api/v1/auth/login")
-                        .param("username", trainee.username())
-                        .param("password", "InvalidPass"))
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "%s",
+                                  "password": "InvalidPass"
+                                }
+                                """.formatted(trainee.username())))
                 .andExpect(status().isUnauthorized());
 
         mockMvc.perform(post("/api/v1/trainings")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth(trainee.username(), trainee.password()))
+                        .header(HttpHeaders.AUTHORIZATION, bearer(trainee.accessToken()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -408,6 +579,7 @@ class GymRestIntegrationTest {
                                 """.formatted(first, last, dob, address)))
                 .andExpect(status().isCreated())
                 .andExpect(header().exists(HttpHeaders.LOCATION))
+                .andExpect(header().exists(HttpHeaders.AUTHORIZATION))
                 .andReturn();
         return jsonMapper.readValue(result.getResponse().getContentAsString(), RegistrationResponse.class);
     }
@@ -424,12 +596,27 @@ class GymRestIntegrationTest {
                                 """.formatted(first, last, specialization)))
                 .andExpect(status().isCreated())
                 .andExpect(header().exists(HttpHeaders.LOCATION))
+                .andExpect(header().exists(HttpHeaders.AUTHORIZATION))
                 .andReturn();
         return jsonMapper.readValue(result.getResponse().getContentAsString(), RegistrationResponse.class);
     }
 
-    private String basicAuth(String username, String password) {
-        String token = Base64.getEncoder().encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
-        return "Basic " + token;
+    private AuthTokenResponse login(String username, String password) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "%s",
+                                  "password": "%s"
+                                }
+                                """.formatted(username, password)))
+                .andExpect(status().isOk())
+                .andExpect(header().exists(HttpHeaders.AUTHORIZATION))
+                .andReturn();
+        return jsonMapper.readValue(result.getResponse().getContentAsString(), AuthTokenResponse.class);
+    }
+
+    private String bearer(String accessToken) {
+        return "Bearer " + accessToken;
     }
 }

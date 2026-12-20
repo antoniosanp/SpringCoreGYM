@@ -25,12 +25,19 @@ class TransactionLoggingFilterTest {
         assertFalse(safeQuery.contains("TopSecret123"));
 
         String safeJson = TransactionLoggingFilter.sanitizePayload(
-                "{\"username\":\"John.Smith\",\"oldPassword\":\"Old123\",\"newPassword\":\"New456\"}"
+                "{\"username\":\"John.Smith\",\"oldPassword\":\"Old123\",\"newPassword\":\"New456\","
+                        + "\"token\":\"jwt-tok-1\",\"accessToken\":\"jwt-acc-2\",\"refreshToken\":\"jwt-ref-3\"}"
         );
         assertTrue(safeJson.contains("\"oldPassword\":\"***REDACTED***\""));
         assertTrue(safeJson.contains("\"newPassword\":\"***REDACTED***\""));
+        assertTrue(safeJson.contains("\"token\":\"***REDACTED***\""));
+        assertTrue(safeJson.contains("\"accessToken\":\"***REDACTED***\""));
+        assertTrue(safeJson.contains("\"refreshToken\":\"***REDACTED***\""));
         assertFalse(safeJson.contains("Old123"));
         assertFalse(safeJson.contains("New456"));
+        assertFalse(safeJson.contains("jwt-tok-1"));
+        assertFalse(safeJson.contains("jwt-acc-2"));
+        assertFalse(safeJson.contains("jwt-ref-3"));
     }
 
     @Test

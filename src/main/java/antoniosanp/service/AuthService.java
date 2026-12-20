@@ -7,6 +7,7 @@ import antoniosanp.exception.AuthenticationException;
 import antoniosanp.exception.ValidationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import antoniosanp.monitoring.metrics.GymMetrics;
@@ -19,11 +20,18 @@ public class AuthService {
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
 
     private final UserRepository userRepository;
+    private final PasswordEncoder passwordEncoder;
     private final EntityValidator entityValidator;
     private final GymMetrics gymMetrics;
 
-    public AuthService(UserRepository userRepository, EntityValidator entityValidator, GymMetrics gymMetrics) {
+    public AuthService(
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            EntityValidator entityValidator,
+            GymMetrics gymMetrics
+    ) {
         this.userRepository = userRepository;
+        this.passwordEncoder = passwordEncoder;
         this.entityValidator = entityValidator;
         this.gymMetrics = gymMetrics;
     }
@@ -34,7 +42,7 @@ public class AuthService {
             return false;
         }
         return userRepository.findByUsername(username)
-                .map(user -> password.equals(user.getPassword()))
+                .map(user -> passwordEncoder.matches(password, user.getPassword()))
                 .orElse(false);
     }
 
@@ -61,7 +69,7 @@ public class AuthService {
 
         User user = userRepository.findByUsername(request.username())
                 .orElseThrow(() -> new AuthenticationException("Invalid credentials for username: " + request.username()));
-        user.setPassword(request.newPassword());
+        user.setPassword(passwordEncoder.encode(request.newPassword()));
         entityValidator.validate(user);
 
         userRepository.save(user);

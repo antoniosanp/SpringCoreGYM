@@ -8,6 +8,7 @@ import antoniosanp.domain.User;
 import antoniosanp.dto.request.AddTrainingRequest;
 import antoniosanp.dto.request.TraineeRegistrationRequest;
 import antoniosanp.dto.request.TrainerRegistrationRequest;
+import antoniosanp.dto.response.RegistrationResponse;
 import antoniosanp.dto.response.TraineeProfileResponse;
 import antoniosanp.dto.response.TraineeTrainingResponse;
 import antoniosanp.dto.response.TrainerProfileResponse;
@@ -36,7 +37,11 @@ class GymMappersTest {
         assertTrue(entity.getUser().getIsActive());
 
         entity.getUser().setUsername("John.Smith");
-        entity.getUser().setPassword("Ab12Cd34Ef");
+        entity.getUser().setPassword("$2a$10$hashedValueInDb");
+        RegistrationResponse regRes = traineeMapper.toRegistrationResponse(entity, "Ab12Cd34Ef");
+        assertEquals("John.Smith", regRes.username());
+        assertEquals("Ab12Cd34Ef", regRes.password());
+
         Trainer trainer = new Trainer(2L, new TrainingType(1L, "FITNESS"),
                 new User(2L, "Michael", "Brown", "Michael.Brown", "pass123456", true));
         entity.getTrainers().add(trainer);
@@ -52,7 +57,10 @@ class GymMappersTest {
         TrainingType yoga = new TrainingType(2L, "YOGA");
         Trainer trainer = trainerMapper.toEntity(new TrainerRegistrationRequest("Sara", "Lee", "YOGA"), yoga);
         trainer.getUser().setUsername("Sara.Lee");
-        trainer.getUser().setPassword("Pass123456");
+        trainer.getUser().setPassword("$2a$10$trainerHashedValue");
+        RegistrationResponse trainerRegRes = trainerMapper.toRegistrationResponse(trainer, "Pass123456");
+        assertEquals("Sara.Lee", trainerRegRes.username());
+        assertEquals("Pass123456", trainerRegRes.password());
 
         Trainee trainee = new Trainee(1L, LocalDate.of(1998, 5, 15), "123 Main St",
                 new User(1L, "John", "Smith", "John.Smith", "Pass123456", true));

@@ -23,8 +23,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import antoniosanp.repository.TrainerRepository;
 import antoniosanp.repository.TrainingTypeRepository;
 import antoniosanp.repository.UserRepository;
@@ -55,6 +58,7 @@ class TrainerServiceTest {
     @Mock
     private UserRepository userRepository;
 
+    private PasswordEncoder passwordEncoder;
     private TrainerService trainerService;
 
     @BeforeAll
@@ -74,6 +78,7 @@ class TrainerServiceTest {
         EntityValidator entityValidator = new EntityValidator();
         entityValidator.setValidator(validatorFactory.getValidator());
 
+        passwordEncoder = new BCryptPasswordEncoder(4);
         GymMetrics gymMetrics = new GymMetrics(new SimpleMeterRegistry(), traineeRepository, trainerRepository);
 
         trainerService = new TrainerService(
@@ -82,13 +87,14 @@ class TrainerServiceTest {
                 userRepository,
                 new TrainerMapper(),
                 new CredentialsGenerator(),
+                passwordEncoder,
                 entityValidator,
                 gymMetrics
         );
     }
 
     @Test
-    void register_shouldResolveSpecializationAndGenerateCredentials() {
+    void register_shouldResolveSpecializationReturnRawPasswordAndPersistBcryptHash() {
         when(trainingTypeRepository.findByTrainingTypeNameIgnoreCase("FITNESS"))
                 .thenReturn(Optional.of(new TrainingType(1L, "FITNESS")));
         when(userRepository.findUsernamesStartingWith("Michael.Brown")).thenReturn(List.of());
@@ -104,6 +110,14 @@ class TrainerServiceTest {
 
         assertEquals("Michael.Brown", res.username());
         assertEquals(10, res.password().length());
+
+        ArgumentCaptor<Trainer> captor = ArgumentCaptor.forClass(Trainer.class);
+        verify(trainerRepository).save(captor.capture());
+        String storedPassword = captor.getValue().getUser().getPassword();
+        assertNotEquals(res.password(), storedPassword);
+        assertEquals(60, storedPassword.length());
+        assertTrue(storedPassword.startsWith("$2a$"));
+        assertTrue(passwordEncoder.matches(res.password(), storedPassword));
 
         when(trainingTypeRepository.findByTrainingTypeNameIgnoreCase("UNKNOWN")).thenReturn(Optional.empty());
         assertThrows(EntityNotFoundException.class, () ->

@@ -8,6 +8,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.util.ContentCachingRequestWrapper;
@@ -19,6 +21,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class TransactionLoggingFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(TransactionLoggingFilter.class);
@@ -28,7 +31,7 @@ public class TransactionLoggingFilter extends OncePerRequestFilter {
     private static final int MAX_LOG_BODY_LENGTH = 500;
 
     private static final Pattern JSON_SECRET_PATTERN = Pattern.compile(
-            "(\"(?:password|oldPassword|newPassword)\"\\s*:\\s*\")([^\"]*)(\")",
+            "(\"(?:password|oldPassword|newPassword|token|accessToken|refreshToken)\"\\s*:\\s*\")([^\"]*)(\")",
             Pattern.CASE_INSENSITIVE
     );
 

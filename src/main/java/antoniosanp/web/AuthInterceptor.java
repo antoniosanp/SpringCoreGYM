@@ -5,14 +5,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
-import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 import antoniosanp.service.AuthService;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
-@Component
 public class AuthInterceptor implements HandlerInterceptor {
 
     public static final String AUTHENTICATED_USERNAME_ATTR = "authenticatedUsername";

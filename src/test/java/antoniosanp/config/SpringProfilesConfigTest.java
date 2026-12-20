@@ -25,6 +25,14 @@ class SpringProfilesConfigTest {
             Map.entry("ACTUATOR_EXPOSED_ENDPOINTS", "health,info,metrics,prometheus"),
             Map.entry("ACTUATOR_HEALTH_SHOW_DETAILS", "always"),
             Map.entry("MEMORY_HEALTH_THRESHOLD_PERCENT", "90"),
+            Map.entry("JWT_SECRET", "0123456789abcdef0123456789abcdef-mock-dotenv-key"),
+            Map.entry("JWT_ACCESS_EXPIRATION_MS", "900000"),
+            Map.entry("JWT_REFRESH_EXPIRATION_MS", "604800000"),
+            Map.entry("BRUTE_FORCE_MAX_ATTEMPTS", "3"),
+            Map.entry("BRUTE_FORCE_LOCK_DURATION_MINUTES", "5"),
+            Map.entry("BRUTE_FORCE_MAX_TRACKED_USERS", "10000"),
+            Map.entry("BLACKLIST_CLEANUP_CRON", "0 */30 * * * *"),
+            Map.entry("CORS_ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:4200"),
             Map.entry("DEV_ENV_NAME", "dev"),
             Map.entry("DEV_DB_URL", "jdbc:postgresql://localhost:55432/gym_crm_dev"),
             Map.entry("DEV_DB_USERNAME", "gym_user"),
@@ -125,6 +133,13 @@ class SpringProfilesConfigTest {
         String v2Sql = v2.getContentAsString(StandardCharsets.UTF_8);
         assertTrue(v2Sql.contains("CREATE TABLE IF NOT EXISTS revoked_tokens"));
         assertTrue(v2Sql.contains("idx_revoked_tokens_expires_at"));
+
+        assertEquals("0123456789abcdef0123456789abcdef-mock-dotenv-key", devEnv.getProperty("gym.security.jwt.secret"));
+        assertEquals("900000", devEnv.getProperty("gym.security.jwt.access-expiration-ms"));
+        assertEquals("604800000", devEnv.getProperty("gym.security.jwt.refresh-expiration-ms"));
+        assertEquals("3", devEnv.getProperty("gym.security.brute-force.max-attempts"));
+        assertEquals("5", devEnv.getProperty("gym.security.brute-force.lock-duration-minutes"));
+        assertEquals("http://localhost:3000,http://localhost:4200", devEnv.getProperty("gym.security.cors.allowed-origins"));
     }
 
     private StandardEnvironment loadProfileEnvironment(String profile) throws IOException {

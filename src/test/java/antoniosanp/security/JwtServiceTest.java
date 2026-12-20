@@ -27,8 +27,8 @@ class JwtServiceTest {
 
     private static final String TEST_SECRET = "0123456789abcdef0123456789abcdef-hs256-test-key";
     private static final String OTHER_SECRET = "fedcba9876543210fedcba9876543210-other-test-key";
-    private static final long ACCESS_TTL_MS = 900_000L;      // 15 minutes
-    private static final long REFRESH_TTL_MS = 604_800_000L; // 7 days
+    private static final long ACCESS_TTL_MS = 900_000L;
+    private static final long REFRESH_TTL_MS = 604_800_000L;
     private static final Instant START_INSTANT = Instant.parse("2026-12-19T18:00:00Z");
 
     @Mock
@@ -89,10 +89,8 @@ class JwtServiceTest {
         assertEquals("John.Smith", validated.username());
         assertEquals(GymRole.TRAINEE, validated.role());
 
-        // Refresh token must never be accepted as an access token
         assertThrows(AuthenticationException.class, () -> jwtService.validateAccessToken(pair.refreshToken()));
 
-        // Revoked access token (e.g. after logout) must be rejected
         when(tokenBlacklistService.isRevoked(accessDecoded.jti())).thenReturn(true);
         assertThrows(AuthenticationException.class, () -> jwtService.validateAccessToken(pair.accessToken()));
     }
@@ -116,11 +114,9 @@ class JwtServiceTest {
         assertThrows(AuthenticationException.class, () ->
                 otherKeyJwtService.validateAccessToken(pair.accessToken()));
 
-        // Advance clock past access token TTL (16 minutes): access token expires
         clock.advance(Duration.ofMinutes(16));
         assertThrows(AuthenticationException.class, () -> jwtService.validateAccessToken(pair.accessToken()));
 
-        // Advance clock past refresh token TTL (8 days): refresh token also expires
         clock.advance(Duration.ofDays(8));
         assertThrows(AuthenticationException.class, () -> jwtService.rotateRefreshToken(pair.refreshToken()));
     }
@@ -130,10 +126,8 @@ class JwtServiceTest {
         TokenPair initialPair = jwtService.issueTokenPair("John.Smith", GymRole.TRAINEE);
         DecodedToken initialRefresh = jwtService.decodeAndVerifySignature(initialPair.refreshToken());
 
-        // Access token cannot be passed to rotateRefreshToken
         assertThrows(AuthenticationException.class, () -> jwtService.rotateRefreshToken(initialPair.accessToken()));
 
-        // Advance clock 20 minutes: access token is expired, refresh token is still valid
         clock.advance(Duration.ofMinutes(20));
 
         User user = new User(1L, "John", "Smith", "John.Smith", "$2a$10$hash", true);
@@ -152,10 +146,8 @@ class JwtServiceTest {
         assertNotEquals(initialPair.accessToken(), rotatedPair.accessToken());
         assertNotEquals(initialPair.refreshToken(), rotatedPair.refreshToken());
 
-        // Replaying the same refresh token a second time must fail immediately
         assertThrows(AuthenticationException.class, () -> jwtService.rotateRefreshToken(initialPair.refreshToken()));
 
-        // If user profile was deleted before refreshing, rotation must reject
         DecodedToken secondRefresh = jwtService.decodeAndVerifySignature(rotatedPair.refreshToken());
         when(tokenBlacklistService.revokeToken(
                 eq(secondRefresh.jti()),

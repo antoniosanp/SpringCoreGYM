@@ -125,7 +125,6 @@ class SecurityFiltersAndHandlersTest {
         assertTrue(body.contains("Access token has been revoked"));
         assertTrue(body.contains("tx-sec-001"));
 
-        // Deleted user scenario
         DecodedToken orphanDecoded = new DecodedToken(
                 "jti-200", "Deleted.User", GymRole.TRAINEE, TokenType.ACCESS, NOW, NOW.plusSeconds(900)
         );
@@ -166,7 +165,6 @@ class SecurityFiltersAndHandlersTest {
         verify(tokenBlacklistService).revokeToken("jti-ref-1", "John.Smith", TokenType.REFRESH, refreshExp);
         assertEquals(200, logoutRes.getStatus());
 
-        // Mismatched refresh token user must not revoke another user's refresh token
         DecodedToken otherUserRefresh = new DecodedToken(
                 "jti-ref-other", "Other.User", GymRole.TRAINER, TokenType.REFRESH, NOW, refreshExp
         );
@@ -179,7 +177,6 @@ class SecurityFiltersAndHandlersTest {
         jwtLogoutHandler.logout(mismatchReq, mismatchRes, null);
         verify(tokenBlacklistService, never()).revokeToken(eq("jti-ref-other"), anyString(), any(), any());
 
-        // Unauthenticated logout without token must return 401
         MockHttpServletRequest unauthReq = new MockHttpServletRequest("POST", "/api/v1/auth/logout");
         MockHttpServletResponse unauthRes = new MockHttpServletResponse();
 

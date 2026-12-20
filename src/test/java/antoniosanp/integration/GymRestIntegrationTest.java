@@ -138,14 +138,13 @@ class GymRestIntegrationTest {
         assertEquals("John.Smith1", secondTrainee.username());
         assertEquals(10, firstTrainee.password().length());
 
-        // Verify password stored in PostgreSQL is a salted BCrypt hash, never plain text
         User storedUser = userRepository.findByUsername(firstTrainee.username()).orElseThrow();
         assertNotEquals(firstTrainee.password(), storedUser.getPassword());
         assertEquals(60, storedUser.getPassword().length());
         assertTrue(storedUser.getPassword().startsWith("$2a$"));
         assertTrue(passwordEncoder.matches(firstTrainee.password(), storedUser.getPassword()));
 
-        // POST Login returns Access + Refresh JWT pair
+        // Login
         AuthTokenResponse loginTokens = login(firstTrainee.username(), firstTrainee.password());
         assertNotNull(loginTokens.accessToken());
         assertNotNull(loginTokens.refreshToken());
@@ -161,7 +160,7 @@ class GymRestIntegrationTest {
                                 """.formatted(firstTrainee.username())))
                 .andExpect(status().isUnauthorized());
 
-        // Change Password requires authentication and owner match
+        // Change Password
         String newPass = "UpdatedPass123";
         String changeBody = """
                 {
@@ -188,7 +187,6 @@ class GymRestIntegrationTest {
                         .content(changeBody))
                 .andExpect(status().isOk());
 
-        // Old password must no longer authenticate; new password must work
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -201,12 +199,11 @@ class GymRestIntegrationTest {
 
         AuthTokenResponse reloginTokens = login(firstTrainee.username(), newPass);
 
-        // Cross-user access denied (403)
         mockMvc.perform(get("/api/v1/trainees/" + firstTrainee.username())
                         .header(HttpHeaders.AUTHORIZATION, bearer(secondTrainee.accessToken())))
                 .andExpect(status().isForbidden());
 
-        // Trainee Profile & Status using Bearer token
+        // Trainee Profile & Status
         mockMvc.perform(put("/api/v1/trainees/" + firstTrainee.username())
                         .header(HttpHeaders.AUTHORIZATION, bearer(reloginTokens.accessToken()))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -385,7 +382,6 @@ class GymRestIntegrationTest {
 
         assertTrue(userRepository.findByUsername(trainee.username()).isEmpty());
 
-        // Deleted trainee's JWT must immediately fail authentication (401)
         mockMvc.perform(get("/api/v1/training-types")
                         .header(HttpHeaders.AUTHORIZATION, traineeAuth))
                 .andExpect(status().isUnauthorized());
@@ -403,7 +399,6 @@ class GymRestIntegrationTest {
 
     @Test
     void jwtRefreshRotationLogoutBlacklistBruteForceAndCors_shouldWorkEndToEndInPostgres() throws Exception {
-        // 1. Verify Flyway V1 & V2 migrations in PostgreSQL
         JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
         Integer appliedMigrations = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM flyway_schema_history WHERE success = true",
@@ -411,7 +406,6 @@ class GymRestIntegrationTest {
         );
         assertEquals(2, appliedMigrations);
 
-        // 2. CORS preflight in Spring Security
         mockMvc.perform(options("/api/v1/trainees")
                         .header(HttpHeaders.ORIGIN, "http://localhost:3000")
                         .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
@@ -420,10 +414,8 @@ class GymRestIntegrationTest {
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost:3000"))
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, containsString("Authorization")));
 
-        // 3. Single-use Refresh Token rotation
         RegistrationResponse registered = registerTrainee("Ana", "Torres", "1996-09-10", "Calle 10");
 
-        // Refresh token cannot be used directly as an access token
         mockMvc.perform(get("/api/v1/training-types")
                         .header(HttpHeaders.AUTHORIZATION, bearer(registered.refreshToken())))
                 .andExpect(status().isUnauthorized());
@@ -443,13 +435,11 @@ class GymRestIntegrationTest {
         assertNotEquals(registered.refreshToken(), rotated.refreshToken());
         assertEquals(1L, revokedTokenRepository.count());
 
-        // Replaying the consumed refresh token must return 401
         mockMvc.perform(post("/api/v1/auth/refresh")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"refreshToken\": \"%s\"}".formatted(registered.refreshToken())))
                 .andExpect(status().isUnauthorized());
 
-        // 4. Logout & Database Blacklist + Scheduled Cleanup Purge
         mockMvc.perform(post("/api/v1/auth/logout"))
                 .andExpect(status().isUnauthorized());
 
@@ -460,7 +450,6 @@ class GymRestIntegrationTest {
 
         assertEquals(3L, revokedTokenRepository.count());
 
-        // Logged-out access token and refresh token must both be rejected
         mockMvc.perform(get("/api/v1/trainees/" + registered.username())
                         .header(HttpHeaders.AUTHORIZATION, bearer(rotated.accessToken())))
                 .andExpect(status().isUnauthorized());
@@ -470,7 +459,6 @@ class GymRestIntegrationTest {
                         .content("{\"refreshToken\": \"%s\"}".formatted(rotated.refreshToken())))
                 .andExpect(status().isUnauthorized());
 
-        // Insert an already-expired revoked token and verify purgeExpiredTokens deletes only expired rows
         revokedTokenRepository.save(new RevokedToken(
                 null,
                 "expired-jti-test",
@@ -484,7 +472,6 @@ class GymRestIntegrationTest {
         assertEquals(1, purged);
         assertEquals(3L, revokedTokenRepository.count());
 
-        // 5. Brute Force Protector: 3 unsuccessful logins block user for 5 minutes
         RegistrationResponse targetUser = registerTrainer("Diego", "Luna", "RESISTANCE");
         String wrongLoginJson = """
                 {
@@ -500,7 +487,6 @@ class GymRestIntegrationTest {
                     .andExpect(status().isUnauthorized());
         }
 
-        // 4th attempt (even with the VALID password) must be blocked with 429 Too Many Requests
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""

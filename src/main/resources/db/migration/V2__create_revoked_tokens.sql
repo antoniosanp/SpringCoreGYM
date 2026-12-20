@@ -1,5 +1,3 @@
--- V2: Token Blacklist for JWT Logout Revocation & Single-Use Refresh Token Rotation
-
 CREATE TABLE IF NOT EXISTS revoked_tokens (
     id         BIGSERIAL    PRIMARY KEY,
     jti        VARCHAR(64)  NOT NULL UNIQUE,

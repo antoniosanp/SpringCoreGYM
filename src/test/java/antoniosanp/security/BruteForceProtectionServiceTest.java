@@ -79,7 +79,6 @@ class BruteForceProtectionServiceTest {
         assertEquals(2, bruteForceService.getFailedAttempts("John.Smith"));
         assertFalse(bruteForceService.isLocked("John.Smith"));
 
-        // 3rd failure activates 5-minute lock
         bruteForceService.recordFailedAttempt("John.Smith");
         assertEquals(3, bruteForceService.getFailedAttempts("John.Smith"));
         assertTrue(bruteForceService.isLocked("John.Smith"));
@@ -92,7 +91,6 @@ class BruteForceProtectionServiceTest {
         assertEquals(START_INSTANT.plus(Duration.ofMinutes(5)), ex.getLockedUntil());
         assertEquals(300L, ex.getRetryAfterSeconds());
 
-        // Calls during active lock must not bypass or extend the 5-minute window
         clock.advance(Duration.ofMinutes(4).plusSeconds(59).plusMillis(500));
         bruteForceService.recordFailedAttempt("John.Smith");
         bruteForceService.recordSuccessfulLogin("John.Smith");
@@ -102,13 +100,11 @@ class BruteForceProtectionServiceTest {
         );
         assertEquals(1L, nearEndEx.getRetryAfterSeconds());
 
-        // At minute 5:00.000 the lock automatically expires
         clock.advance(Duration.ofMillis(500));
         assertFalse(bruteForceService.isLocked("John.Smith"));
         assertDoesNotThrow(() -> bruteForceService.verifyNotLocked("John.Smith"));
         assertEquals(0, bruteForceService.getFailedAttempts("John.Smith"));
 
-        // Next failure begins a fresh counter at 1
         bruteForceService.recordFailedAttempt("John.Smith");
         assertEquals(1, bruteForceService.getFailedAttempts("John.Smith"));
         assertFalse(bruteForceService.isLocked("John.Smith"));

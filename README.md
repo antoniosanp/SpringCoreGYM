@@ -6,7 +6,7 @@
 docker compose up -d
 ```
 
-Database schema migrations (`V1__init_schema.sql`, `V2__create_revoked_tokens.sql`) are managed automatically by **Flyway** on application startup across `dev`, `test`, and `prod`. If resetting local Docker volumes from scratch:
+Migrations (`V1__init_schema.sql`, `V2__create_revoked_tokens.sql`) are applied by Flyway on startup. To reset local volumes:
 
 ```bash
 docker compose down -v && docker compose up -d
@@ -14,17 +14,15 @@ docker compose down -v && docker compose up -d
 
 ## 2. Environment Variables (`.env`)
 
-All sensitive values and environment-specific settings are read from `.env` (excluded via `.gitignore` — never commit real secrets):
-
-- **Database & Flyway:** `DEV_DB_*`, `TEST_DB_*`, `PROD_DB_*`, `PROD_FLYWAY_URL` (Session Mode port `5432` for PostgreSQL/Supabase advisory locks), `FLYWAY_ENABLED`, `FLYWAY_BASELINE_ON_MIGRATE`, `FLYWAY_BASELINE_VERSION`.
-- **JWT & Token Blacklist:** `JWT_SECRET` (`<at-least-32-byte-hs256-secret>`), `JWT_ACCESS_EXPIRATION_MS`, `JWT_REFRESH_EXPIRATION_MS`, `BLACKLIST_CLEANUP_CRON`.
-- **Brute-Force Protection:** `BRUTE_FORCE_MAX_ATTEMPTS` (default `3`), `BRUTE_FORCE_LOCK_DURATION_MINUTES` (default `5`), `BRUTE_FORCE_MAX_TRACKED_USERS`.
-- **CORS Policy:** `CORS_ALLOWED_ORIGINS`, `CORS_ALLOWED_METHODS`, `CORS_ALLOWED_HEADERS`, `CORS_EXPOSED_HEADERS`, `CORS_ALLOW_CREDENTIALS`, `CORS_MAX_AGE_SECONDS`.
+- **Database & Flyway:** `DEV_DB_*`, `TEST_DB_*`, `PROD_DB_*`, `PROD_FLYWAY_URL`, `FLYWAY_ENABLED`, `FLYWAY_BASELINE_ON_MIGRATE`, `FLYWAY_BASELINE_VERSION`.
+- **JWT & Blacklist:** `JWT_SECRET`, `JWT_ACCESS_EXPIRATION_MS`, `JWT_REFRESH_EXPIRATION_MS`, `BLACKLIST_CLEANUP_CRON`.
+- **Brute force:** `BRUTE_FORCE_MAX_ATTEMPTS`, `BRUTE_FORCE_LOCK_DURATION_MINUTES`, `BRUTE_FORCE_MAX_TRACKED_USERS`.
+- **CORS:** `CORS_ALLOWED_ORIGINS`, `CORS_ALLOWED_METHODS`, `CORS_ALLOWED_HEADERS`, `CORS_EXPOSED_HEADERS`, `CORS_ALLOW_CREDENTIALS`, `CORS_MAX_AGE_SECONDS`.
 
 ## 3. Run Tests & Start the App
 
 ```bash
-# Run unit and Testcontainers PostgreSQL integration tests
+# Run tests
 mvn clean test
 
 # Start application (uses SPRING_PROFILES_ACTIVE from .env, default: dev)
@@ -43,12 +41,12 @@ SPRING_PROFILES_ACTIVE=prod mvn spring-boot:run
 - **Swagger UI:** http://localhost:8080/swagger-ui/index.html
 - **OpenAPI JSON:** http://localhost:8080/v3/api-docs
 
-### Authentication & Security Model
-- **Credential Generation & Salted Hashing:** Trainee/Trainer registration generates `FirstName.LastName` (appending a sequential serial number on collision) and a 10-character alphanumeric password. The raw password is returned once in the registration response while only its salted **BCrypt** hash is stored in PostgreSQL.
-- **Bearer JWT Pair & Single-Use Refresh Rotation:** Registration and `POST /api/v1/auth/login` issue a short-lived `accessToken` and a single-use `refreshToken` (returned in the JSON payload and `Authorization: Bearer <accessToken>` header). Calling `POST /api/v1/auth/refresh` blacklists the consumed refresh token in `revoked_tokens` and issues a fresh pair.
-- **Logout & Scheduled Blacklist Cleanup:** `POST /api/v1/auth/logout` revokes the current Bearer `accessToken` (and optional `X-Refresh-Token` header) in PostgreSQL. A `@Scheduled` background job periodically purges expired entries from `revoked_tokens`.
-- **Brute-Force Protector:** 3 consecutive unsuccessful login attempts block the username for 5 minutes (`429 Too Many Requests` with `Retry-After`).
-- **Access Control:** All `/api/v1/**` endpoints require `Authorization: Bearer <accessToken>`, except `POST /api/v1/trainees`, `POST /api/v1/trainers`, `POST /api/v1/auth/login`, and `POST /api/v1/auth/refresh`.
+### Authentication
+- **Registration:** generates `FirstName.LastName` (numeric suffix on collision) and a 10-character password. The password is returned once; only its BCrypt hash is stored.
+- **Tokens:** registration and `POST /api/v1/auth/login` return `accessToken` and `refreshToken`. `POST /api/v1/auth/refresh` invalidates the used refresh token and issues a new pair.
+- **Logout:** `POST /api/v1/auth/logout` revokes the access token (and the optional `X-Refresh-Token` header) in `revoked_tokens`. A scheduled job deletes expired rows.
+- **Brute force:** 3 failed logins block the user for 5 minutes (`429` with `Retry-After`).
+- **Access:** all `/api/v1/**` endpoints require `Authorization: Bearer <accessToken>`, except registration, `POST /api/v1/auth/login` and `POST /api/v1/auth/refresh`.
 
 | Method | Endpoint | Auth |
 | :--- | :--- | :--- |

@@ -34,7 +34,7 @@ public class TrainingController {
     @Operation(
             summary = "Add Training",
             description = "Creates a new Training session deriving training type from the Trainer's specialization",
-            security = @SecurityRequirement(name = OpenApiConfig.BASIC_AUTH_SCHEME)
+            security = @SecurityRequirement(name = OpenApiConfig.BEARER_AUTH_SCHEME)
     )
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Training created"),

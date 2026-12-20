@@ -9,6 +9,13 @@ import antoniosanp.exception.AccessDeniedException;
 import antoniosanp.exception.EntityNotFoundException;
 import antoniosanp.exception.GlobalExceptionHandler;
 import antoniosanp.exception.InvalidStateException;
+import antoniosanp.security.GymRole;
+import antoniosanp.security.JwtService;
+import antoniosanp.security.TokenPair;
+import antoniosanp.service.AuthService;
+import antoniosanp.service.TraineeService;
+import antoniosanp.service.TrainingService;
+import antoniosanp.web.TransactionLoggingFilter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,19 +24,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
-import antoniosanp.service.AuthService;
-import antoniosanp.service.TraineeService;
-import antoniosanp.service.TrainingService;
 import tools.jackson.databind.json.JsonMapper;
-import antoniosanp.web.AuthInterceptor;
-import antoniosanp.web.TransactionLoggingFilter;
 
-import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.util.Base64;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -41,6 +43,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ExtendWith(MockitoExtension.class)
 class TraineeControllerTest {
 
+    private static final Instant NOW = Instant.parse("2026-12-19T19:35:00Z");
+
     @Mock
     private TraineeService traineeService;
 
@@ -50,6 +54,9 @@ class TraineeControllerTest {
     @Mock
     private AuthService authService;
 
+    @Mock
+    private JwtService jwtService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -57,19 +64,21 @@ class TraineeControllerTest {
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
 
-        mockMvc = MockMvcBuilders.standaloneSetup(new TraineeController(traineeService, trainingService, authService))
+        mockMvc = MockMvcBuilders.standaloneSetup(
+                        new TraineeController(traineeService, trainingService, authService, jwtService))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setMessageConverters(new JacksonJsonHttpMessageConverter(JsonMapper.builder().build()))
                 .setValidator(validator)
-                .addInterceptors(new AuthInterceptor(authService))
                 .addFilters(new TransactionLoggingFilter())
                 .build();
     }
 
     @Test
-    void register_shouldBePublicAndReturn201WithLocationHeader() throws Exception {
+    void register_shouldBePublicAndReturn201WithLocationBearerHeaderAndTokenPair() throws Exception {
         when(traineeService.register(any()))
                 .thenReturn(new RegistrationResponse("John.Smith", "Ab12Cd34Ef"));
+        when(jwtService.issueTokenPair("John.Smith", GymRole.TRAINEE))
+                .thenReturn(new TokenPair("trainee.acc.jwt", "trainee.ref.jwt", NOW.plusSeconds(900), NOW.plusSeconds(86_400)));
 
         mockMvc.perform(post("/api/v1/trainees")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -83,8 +92,12 @@ class TraineeControllerTest {
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(header().string(HttpHeaders.LOCATION, "/api/v1/trainees/John.Smith"))
+                .andExpect(header().string(HttpHeaders.AUTHORIZATION, "Bearer trainee.acc.jwt"))
                 .andExpect(jsonPath("$.username").value("John.Smith"))
-                .andExpect(jsonPath("$.password").value("Ab12Cd34Ef"));
+                .andExpect(jsonPath("$.password").value("Ab12Cd34Ef"))
+                .andExpect(jsonPath("$.accessToken").value("trainee.acc.jwt"))
+                .andExpect(jsonPath("$.refreshToken").value("trainee.ref.jwt"))
+                .andExpect(jsonPath("$.tokenType").value("Bearer"));
     }
 
     @Test
@@ -104,26 +117,25 @@ class TraineeControllerTest {
     }
 
     @Test
-    void getProfile_shouldEnforceAuthAndOwnerAndReturnProfile() throws Exception {
-        mockMvc.perform(get("/api/v1/trainees/John.Smith"))
-                .andExpect(status().isUnauthorized());
-
+    void getProfile_shouldEnforcePrincipalOwnerAndReturnProfile() throws Exception {
         when(traineeService.getProfile("John.Smith")).thenReturn(new TraineeProfileResponse(
                 "John", "Smith", LocalDate.of(1998, 5, 15), "123 Main St", true,
                 List.of(new TrainerSummaryResponse("Michael.Brown", "Michael", "Brown", "FITNESS"))
         ));
 
         mockMvc.perform(get("/api/v1/trainees/John.Smith")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth("John.Smith", "Pass123456")))
+                        .principal(auth("John.Smith")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.firstName").value("John"))
                 .andExpect(jsonPath("$.trainers[0].username").value("Michael.Brown"));
+
+        verify(authService).verifyOwner("John.Smith", "John.Smith");
 
         doThrow(new AccessDeniedException("Forbidden"))
                 .when(authService).verifyOwner("Other.User", "John.Smith");
 
         mockMvc.perform(get("/api/v1/trainees/John.Smith")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth("Other.User", "Pass123456")))
+                        .principal(auth("Other.User")))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
     }
@@ -135,8 +147,7 @@ class TraineeControllerTest {
         ));
 
         mockMvc.perform(put("/api/v1/trainees/John.Smith")
-                        .header(AuthInterceptor.HEADER_USERNAME, "John.Smith")
-                        .header(AuthInterceptor.HEADER_PASSWORD, "Pass123456")
+                        .principal(auth("John.Smith"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -153,7 +164,7 @@ class TraineeControllerTest {
                 .andExpect(jsonPath("$.firstName").value("Johnny"));
 
         mockMvc.perform(delete("/api/v1/trainees/John.Smith")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth("John.Smith", "Pass123456")))
+                        .principal(auth("John.Smith")))
                 .andExpect(status().isOk());
 
         verify(traineeService).deleteProfile("John.Smith");
@@ -166,7 +177,7 @@ class TraineeControllerTest {
         );
 
         mockMvc.perform(get("/api/v1/trainees/John.Smith/unassigned-trainers")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth("John.Smith", "Pass123456")))
+                        .principal(auth("John.Smith")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].specialization").value("YOGA"));
 
@@ -175,7 +186,7 @@ class TraineeControllerTest {
         );
 
         mockMvc.perform(put("/api/v1/trainees/John.Smith/trainers")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth("John.Smith", "Pass123456"))
+                        .principal(auth("John.Smith"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
                                 {
@@ -190,7 +201,7 @@ class TraineeControllerTest {
                 .thenReturn(List.of(new TraineeTrainingResponse("Yoga Flow", LocalDate.of(2026, 5, 1), "YOGA", 60, "Sara Lee")));
 
         mockMvc.perform(get("/api/v1/trainees/John.Smith/trainings")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth("John.Smith", "Pass123456"))
+                        .principal(auth("John.Smith"))
                         .param("periodFrom", "2026-01-01")
                         .param("periodTo", "2026-12-31")
                         .param("trainerName", "Sara")
@@ -203,7 +214,7 @@ class TraineeControllerTest {
                 .when(traineeService).updateActivationStatus(eq("John.Smith"), any());
 
         mockMvc.perform(patch("/api/v1/trainees/John.Smith/status")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth("John.Smith", "Pass123456"))
+                        .principal(auth("John.Smith"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"isActive\": true}"))
                 .andExpect(status().isConflict())
@@ -211,12 +222,11 @@ class TraineeControllerTest {
 
         when(traineeService.getProfile("Ghost")).thenThrow(new EntityNotFoundException("Trainee not found: Ghost"));
         mockMvc.perform(get("/api/v1/trainees/Ghost")
-                        .header(HttpHeaders.AUTHORIZATION, basicAuth("Ghost", "Pass123456")))
+                        .principal(auth("Ghost")))
                 .andExpect(status().isNotFound());
     }
 
-    private String basicAuth(String username, String password) {
-        String token = Base64.getEncoder().encodeToString((username + ":" + password).getBytes(StandardCharsets.UTF_8));
-        return "Basic " + token;
+    private UsernamePasswordAuthenticationToken auth(String username) {
+        return new UsernamePasswordAuthenticationToken(username, null, List.of());
     }
 }

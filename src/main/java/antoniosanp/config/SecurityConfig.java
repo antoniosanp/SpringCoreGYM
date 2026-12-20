@@ -2,6 +2,7 @@ package antoniosanp.config;
 
 import antoniosanp.security.JwtAuthenticationFilter;
 import antoniosanp.security.JwtLogoutHandler;
+import antoniosanp.security.JwtService;
 import antoniosanp.security.RestAccessDeniedHandler;
 import antoniosanp.security.RestAuthenticationEntryPoint;
 import antoniosanp.security.RestLogoutSuccessHandler;
@@ -16,6 +17,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.logout.LogoutFilter;
 import org.springframework.web.cors.CorsConfiguration;
@@ -34,12 +36,18 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
-            JwtAuthenticationFilter jwtAuthenticationFilter,
+            JwtService jwtService,
+            UserDetailsService userDetailsService,
             RestAuthenticationEntryPoint authenticationEntryPoint,
             RestAccessDeniedHandler accessDeniedHandler,
             JwtLogoutHandler jwtLogoutHandler,
             RestLogoutSuccessHandler logoutSuccessHandler
     ) throws Exception {
+        JwtAuthenticationFilter jwtAuthenticationFilter = new JwtAuthenticationFilter(
+                jwtService,
+                userDetailsService,
+                authenticationEntryPoint
+        );
         return http
                 .cors(Customizer.withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)

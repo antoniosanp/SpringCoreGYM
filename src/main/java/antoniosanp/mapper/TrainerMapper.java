@@ -30,10 +30,10 @@ public class TrainerMapper {
         return new Trainer(null, specialization, user);
     }
 
-    public RegistrationResponse toRegistrationResponse(Trainer trainer) {
+    public RegistrationResponse toRegistrationResponse(Trainer trainer, String rawPassword) {
         return new RegistrationResponse(
                 trainer.getUser().getUsername(),
-                trainer.getUser().getPassword()
+                rawPassword
         );
     }
 

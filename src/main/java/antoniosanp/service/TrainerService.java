@@ -15,6 +15,7 @@ import antoniosanp.exception.ValidationException;
 import antoniosanp.mapper.TrainerMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import antoniosanp.monitoring.metrics.GymMetrics;
@@ -36,6 +37,7 @@ public class TrainerService {
     private final UserRepository userRepository;
     private final TrainerMapper trainerMapper;
     private final CredentialsGenerator credentialsGenerator;
+    private final PasswordEncoder passwordEncoder;
     private final EntityValidator entityValidator;
     private final GymMetrics gymMetrics;
 
@@ -45,6 +47,7 @@ public class TrainerService {
             UserRepository userRepository,
             TrainerMapper trainerMapper,
             CredentialsGenerator credentialsGenerator,
+            PasswordEncoder passwordEncoder,
             EntityValidator entityValidator,
             GymMetrics gymMetrics
     ) {
@@ -53,6 +56,7 @@ public class TrainerService {
         this.userRepository = userRepository;
         this.trainerMapper = trainerMapper;
         this.credentialsGenerator = credentialsGenerator;
+        this.passwordEncoder = passwordEncoder;
         this.entityValidator = entityValidator;
         this.gymMetrics = gymMetrics;
     }
@@ -72,9 +76,10 @@ public class TrainerService {
 
         String baseUsername = user.getFirstName() + "." + user.getLastName();
         List<String> existingUsernames = userRepository.findUsernamesStartingWith(baseUsername);
+        String rawPassword = credentialsGenerator.generatePassword();
 
         user.setUsername(credentialsGenerator.generateUsername(user.getFirstName(), user.getLastName(), existingUsernames));
-        user.setPassword(credentialsGenerator.generatePassword());
+        user.setPassword(passwordEncoder.encode(rawPassword));
         user.setIsActive(true);
 
         entityValidator.validate(trainer);
@@ -83,7 +88,7 @@ public class TrainerService {
         gymMetrics.recordTrainerRegistration();
         log.info("Registered Trainer profile: id={}, username={}, specialization={}",
                 saved.getId(), saved.getUser().getUsername(), specialization.getTrainingTypeName());
-        return trainerMapper.toRegistrationResponse(saved);
+        return trainerMapper.toRegistrationResponse(saved, rawPassword);
     }
 
     @Transactional(readOnly = true)

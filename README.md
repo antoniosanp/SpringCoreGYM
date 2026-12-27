@@ -19,24 +19,56 @@ docker compose down -v && docker compose up -d
 - **Brute force:** `BRUTE_FORCE_MAX_ATTEMPTS`, `BRUTE_FORCE_LOCK_DURATION_MINUTES`, `BRUTE_FORCE_MAX_TRACKED_USERS`.
 - **CORS:** `CORS_ALLOWED_ORIGINS`, `CORS_ALLOWED_METHODS`, `CORS_ALLOWED_HEADERS`, `CORS_EXPOSED_HEADERS`, `CORS_ALLOW_CREDENTIALS`, `CORS_MAX_AGE_SECONDS`.
 
-## 3. Run Tests & Start the App
+## 3. Microservices Layout & Startup Order
+
+This repository contains three independent Maven services:
+
+- **`eureka-server/`** — Service Discovery (`http://localhost:8761`)
+- **`trainer-workload-service/`** — Trainer monthly workload microservice with H2 in-memory DB (`http://localhost:8081`)
+- **`gym-crm-service/`** — Main Gym CRM REST API (`http://localhost:8080`)
+
+Additional environment variables (optional defaults exist):
+
+- `EUREKA_PORT` (default `8761`)
+- `EUREKA_URL` (default `http://localhost:8761/eureka/`)
+- `WORKLOAD_SERVICE_PORT` (default `8081`)
+- `JWT_SECRET` (shared HS256 secret, minimum 32 bytes)
+
+Start services in order:
 
 ```bash
-# Run tests
-mvn clean test
+# 1. Eureka Discovery Server
+mvn -f eureka-server/pom.xml spring-boot:run
 
-# Start application (uses SPRING_PROFILES_ACTIVE from .env, default: dev)
-mvn spring-boot:run
+# 2. Trainer Workload Microservice
+mvn -f trainer-workload-service/pom.xml spring-boot:run
 
-# Or specify a profile explicitly (dev | test | prod)
-SPRING_PROFILES_ACTIVE=dev mvn spring-boot:run
-SPRING_PROFILES_ACTIVE=test mvn spring-boot:run
-SPRING_PROFILES_ACTIVE=prod mvn spring-boot:run
+# 3. Main Gym CRM Service
+mvn -f gym-crm-service/pom.xml spring-boot:run
 ```
+
+## 4. Run Tests
+
+```bash
+# Trainer Workload Service tests
+mvn -f trainer-workload-service/pom.xml test
+
+# Gym CRM Service tests
+mvn -f gym-crm-service/pom.xml test
+```
+
+### Trainer Workload Service Endpoints
+
+- **Swagger UI:** http://localhost:8081/swagger-ui/index.html
+
+| Method | Endpoint | Auth |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/workloads` | Bearer JWT (`ROLE_SERVICE`) |
+| `GET` | `/api/v1/workloads/{username}?year=&month=` | Bearer JWT (`ROLE_SERVICE` or owning `ROLE_TRAINER`) |
 
 ---
 
-## 4. Security, JWT Flow & REST Endpoints
+## 5. Security, JWT Flow & REST Endpoints
 
 - **Swagger UI:** http://localhost:8080/swagger-ui/index.html
 - **OpenAPI JSON:** http://localhost:8080/v3/api-docs

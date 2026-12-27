@@ -1,7 +1,9 @@
 package antoniosanp.service;
 
+import antoniosanp.client.dto.WorkloadActionType;
 import antoniosanp.domain.Trainee;
 import antoniosanp.domain.Trainer;
+import antoniosanp.domain.Training;
 import antoniosanp.domain.TrainingType;
 import antoniosanp.domain.User;
 import antoniosanp.dto.request.ActivationStatusRequest;
@@ -12,6 +14,7 @@ import antoniosanp.dto.response.RegistrationResponse;
 import antoniosanp.dto.response.TraineeProfileResponse;
 import antoniosanp.dto.response.TrainerSummaryResponse;
 import antoniosanp.dto.response.UpdateTraineeResponse;
+import antoniosanp.event.WorkloadEvent;
 import antoniosanp.exception.EntityNotFoundException;
 import antoniosanp.exception.InvalidStateException;
 import antoniosanp.exception.ValidationException;
@@ -29,6 +32,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import antoniosanp.repository.TraineeRepository;
@@ -59,6 +63,9 @@ class TraineeServiceTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     private PasswordEncoder passwordEncoder;
     private TraineeService traineeService;
@@ -92,7 +99,8 @@ class TraineeServiceTest {
                 new CredentialsGenerator(),
                 passwordEncoder,
                 entityValidator,
-                gymMetrics
+                gymMetrics,
+                eventPublisher
         );
     }
 
@@ -177,15 +185,24 @@ class TraineeServiceTest {
     }
 
     @Test
-    void deleteProfile_shouldClearTrainersAndHardDelete() {
+    void deleteProfile_shouldClearTrainersHardDeleteAndPublishDeleteEvents() {
         Trainee existing = buildTrainee(1L, "John.Smith", true);
-        existing.getTrainers().add(buildTrainer(1L, "Mike.Brown"));
+        Trainer trainer = buildTrainer(1L, "Mike.Brown");
+        existing.getTrainers().add(trainer);
+        Training training = new Training(10L, existing, trainer, "HIIT", trainer.getSpecialization(), LocalDate.of(2026, 6, 5), 45);
+        existing.getTrainings().add(training);
         when(traineeRepository.findByUsername("John.Smith")).thenReturn(Optional.of(existing));
 
         traineeService.deleteProfile("John.Smith");
 
         assertTrue(existing.getTrainers().isEmpty());
         verify(traineeRepository).delete(existing);
+
+        ArgumentCaptor<WorkloadEvent> eventCaptor = ArgumentCaptor.forClass(WorkloadEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        assertEquals(WorkloadActionType.DELETE, eventCaptor.getValue().request().actionType());
+        assertEquals("Mike.Brown", eventCaptor.getValue().request().trainerUsername());
+        assertEquals(45, eventCaptor.getValue().request().trainingDuration());
     }
 
     @Test

@@ -1,18 +1,24 @@
 package antoniosanp.service;
 
+import antoniosanp.client.dto.TrainerWorkloadRequest;
+import antoniosanp.client.dto.WorkloadActionType;
 import antoniosanp.domain.Trainee;
 import antoniosanp.domain.Trainer;
 import antoniosanp.domain.Training;
 import antoniosanp.dto.request.AddTrainingRequest;
 import antoniosanp.dto.response.TraineeTrainingResponse;
 import antoniosanp.dto.response.TrainerTrainingResponse;
+import antoniosanp.event.WorkloadEvent;
 import antoniosanp.exception.EntityNotFoundException;
+import antoniosanp.exception.GlobalExceptionHandler;
 import antoniosanp.exception.ValidationException;
 import antoniosanp.mapper.TrainingMapper;
 import antoniosanp.monitoring.metrics.GymMetrics;
 import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +42,7 @@ public class TrainingService {
     private final TrainingMapper trainingMapper;
     private final EntityValidator entityValidator;
     private final GymMetrics gymMetrics;
+    private final ApplicationEventPublisher eventPublisher;
 
     public TrainingService(
             TrainingRepository trainingRepository,
@@ -43,7 +50,8 @@ public class TrainingService {
             TrainerRepository trainerRepository,
             TrainingMapper trainingMapper,
             EntityValidator entityValidator,
-            GymMetrics gymMetrics
+            GymMetrics gymMetrics,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.trainingRepository = trainingRepository;
         this.traineeRepository = traineeRepository;
@@ -51,6 +59,7 @@ public class TrainingService {
         this.trainingMapper = trainingMapper;
         this.entityValidator = entityValidator;
         this.gymMetrics = gymMetrics;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -77,6 +86,17 @@ public class TrainingService {
 
         String specializationName = trainer.getSpecialization().getTrainingTypeName();
         gymMetrics.recordTrainingCreated(specializationName, saved.getTrainingDuration(), timerSample);
+
+        TrainerWorkloadRequest workloadRequest = new TrainerWorkloadRequest(
+                trainer.getUser().getUsername(),
+                trainer.getUser().getFirstName(),
+                trainer.getUser().getLastName(),
+                trainer.getUser().getIsActive(),
+                saved.getTrainingDate(),
+                saved.getTrainingDuration(),
+                WorkloadActionType.ADD
+        );
+        eventPublisher.publishEvent(new WorkloadEvent(workloadRequest, MDC.get(GlobalExceptionHandler.MDC_TRANSACTION_ID)));
 
         log.info("Added Training: id={}, name={}, trainee={}, trainer={}, type={}",
                 saved.getId(), saved.getTrainingName(), request.traineeUsername(),

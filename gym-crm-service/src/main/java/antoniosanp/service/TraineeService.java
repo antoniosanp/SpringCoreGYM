@@ -1,7 +1,10 @@
 package antoniosanp.service;
 
+import antoniosanp.client.dto.TrainerWorkloadRequest;
+import antoniosanp.client.dto.WorkloadActionType;
 import antoniosanp.domain.Trainee;
 import antoniosanp.domain.Trainer;
+import antoniosanp.domain.Training;
 import antoniosanp.domain.User;
 import antoniosanp.dto.request.ActivationStatusRequest;
 import antoniosanp.dto.request.TraineeRegistrationRequest;
@@ -11,13 +14,17 @@ import antoniosanp.dto.response.RegistrationResponse;
 import antoniosanp.dto.response.TraineeProfileResponse;
 import antoniosanp.dto.response.TrainerSummaryResponse;
 import antoniosanp.dto.response.UpdateTraineeResponse;
+import antoniosanp.event.WorkloadEvent;
 import antoniosanp.exception.EntityNotFoundException;
+import antoniosanp.exception.GlobalExceptionHandler;
 import antoniosanp.exception.InvalidStateException;
 import antoniosanp.exception.ValidationException;
 import antoniosanp.mapper.TraineeMapper;
 import antoniosanp.mapper.TrainerMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,6 +55,7 @@ public class TraineeService {
     private final PasswordEncoder passwordEncoder;
     private final EntityValidator entityValidator;
     private final GymMetrics gymMetrics;
+    private final ApplicationEventPublisher eventPublisher;
 
     public TraineeService(
             TraineeRepository traineeRepository,
@@ -58,7 +66,8 @@ public class TraineeService {
             CredentialsGenerator credentialsGenerator,
             PasswordEncoder passwordEncoder,
             EntityValidator entityValidator,
-            GymMetrics gymMetrics
+            GymMetrics gymMetrics,
+            ApplicationEventPublisher eventPublisher
     ) {
         this.traineeRepository = traineeRepository;
         this.trainerRepository = trainerRepository;
@@ -69,6 +78,7 @@ public class TraineeService {
         this.passwordEncoder = passwordEncoder;
         this.entityValidator = entityValidator;
         this.gymMetrics = gymMetrics;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -130,10 +140,31 @@ public class TraineeService {
     @Transactional
     public void deleteProfile(String username) {
         Trainee existing = findTraineeOrThrow(username);
+        String transactionId = MDC.get(GlobalExceptionHandler.MDC_TRANSACTION_ID);
+        List<WorkloadEvent> deleteEvents = existing.getTrainings().stream()
+                .map(training -> toDeleteWorkloadEvent(training, transactionId))
+                .toList();
+
         existing.getTrainers().clear();
         traineeRepository.delete(existing);
         gymMetrics.recordTraineeDeletion();
-        log.info("Deleted Trainee profile (hard delete with cascade): username={}", username);
+        deleteEvents.forEach(eventPublisher::publishEvent);
+        log.info("Deleted Trainee profile (hard delete with cascade): username={}, cascadeTrainings={}",
+                username, deleteEvents.size());
+    }
+
+    private WorkloadEvent toDeleteWorkloadEvent(Training training, String transactionId) {
+        User trainerUser = training.getTrainer().getUser();
+        TrainerWorkloadRequest request = new TrainerWorkloadRequest(
+                trainerUser.getUsername(),
+                trainerUser.getFirstName(),
+                trainerUser.getLastName(),
+                trainerUser.getIsActive(),
+                training.getTrainingDate(),
+                training.getTrainingDuration(),
+                WorkloadActionType.DELETE
+        );
+        return new WorkloadEvent(request, transactionId);
     }
 
     @Transactional

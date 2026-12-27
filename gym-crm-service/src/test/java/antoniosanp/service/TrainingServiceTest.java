@@ -1,5 +1,6 @@
 package antoniosanp.service;
 
+import antoniosanp.client.dto.WorkloadActionType;
 import antoniosanp.domain.Trainee;
 import antoniosanp.domain.Trainer;
 import antoniosanp.domain.Training;
@@ -8,6 +9,7 @@ import antoniosanp.domain.User;
 import antoniosanp.dto.request.AddTrainingRequest;
 import antoniosanp.dto.response.TraineeTrainingResponse;
 import antoniosanp.dto.response.TrainerTrainingResponse;
+import antoniosanp.event.WorkloadEvent;
 import antoniosanp.exception.EntityNotFoundException;
 import antoniosanp.exception.ValidationException;
 import jakarta.validation.Validation;
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import antoniosanp.repository.TraineeRepository;
@@ -52,6 +55,9 @@ class TrainingServiceTest {
     @Mock
     private TrainerRepository trainerRepository;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private TrainingService trainingService;
 
     @BeforeAll
@@ -79,7 +85,8 @@ class TrainingServiceTest {
                 trainerRepository,
                 new TrainingMapper(),
                 entityValidator,
-                gymMetrics
+                gymMetrics,
+                eventPublisher
         );
     }
 
@@ -104,6 +111,12 @@ class TrainingServiceTest {
         assertEquals("FITNESS", captor.getValue().getTrainingType().getTrainingTypeName());
         assertTrue(trainee.getTrainers().contains(trainer));
         verify(traineeRepository).save(trainee);
+
+        ArgumentCaptor<WorkloadEvent> eventCaptor = ArgumentCaptor.forClass(WorkloadEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        assertEquals(WorkloadActionType.ADD, eventCaptor.getValue().request().actionType());
+        assertEquals("Michael.Brown", eventCaptor.getValue().request().trainerUsername());
+        assertEquals(45, eventCaptor.getValue().request().trainingDuration());
     }
 
     @Test

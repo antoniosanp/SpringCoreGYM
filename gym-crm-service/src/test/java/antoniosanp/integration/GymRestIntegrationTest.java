@@ -1,5 +1,8 @@
 package antoniosanp.integration;
 
+import antoniosanp.client.TrainerWorkloadClient;
+import antoniosanp.client.dto.TrainerWorkloadRequest;
+import antoniosanp.client.dto.WorkloadActionType;
 import antoniosanp.domain.RevokedToken;
 import antoniosanp.domain.TokenType;
 import antoniosanp.domain.User;
@@ -24,6 +27,7 @@ import org.springframework.security.test.context.TestSecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -35,6 +39,9 @@ import java.time.Instant;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -88,8 +95,12 @@ class GymRestIntegrationTest {
     @Autowired
     private JsonMapper jsonMapper;
 
+    @MockitoBean
+    private TrainerWorkloadClient trainerWorkloadClient;
+
     @BeforeEach
     void setUp() {
+        reset(trainerWorkloadClient);
         SecurityContextHolder.clearContext();
         TestSecurityContextHolder.clearContext();
         JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
@@ -379,6 +390,23 @@ class GymRestIntegrationTest {
         mockMvc.perform(delete("/api/v1/trainees/" + trainee.username())
                         .header(HttpHeaders.AUTHORIZATION, traineeAuth))
                 .andExpect(status().isOk());
+
+        verify(trainerWorkloadClient).updateWorkload(argThat((TrainerWorkloadRequest req) ->
+                req.actionType() == WorkloadActionType.ADD
+                        && req.trainerUsername().equals(activeFitness.username())
+                        && req.trainingDuration() == 45));
+        verify(trainerWorkloadClient).updateWorkload(argThat((TrainerWorkloadRequest req) ->
+                req.actionType() == WorkloadActionType.ADD
+                        && req.trainerUsername().equals(activeYoga.username())
+                        && req.trainingDuration() == 60));
+        verify(trainerWorkloadClient).updateWorkload(argThat((TrainerWorkloadRequest req) ->
+                req.actionType() == WorkloadActionType.DELETE
+                        && req.trainerUsername().equals(activeFitness.username())
+                        && req.trainingDuration() == 45));
+        verify(trainerWorkloadClient).updateWorkload(argThat((TrainerWorkloadRequest req) ->
+                req.actionType() == WorkloadActionType.DELETE
+                        && req.trainerUsername().equals(activeYoga.username())
+                        && req.trainingDuration() == 60));
 
         assertTrue(userRepository.findByUsername(trainee.username()).isEmpty());
 

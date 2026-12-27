@@ -110,6 +110,15 @@ public class JwtService {
         return new TokenPair(accessToken, refreshToken, accessExp, refreshExp);
     }
 
+    public String issueServiceToken(String serviceName) {
+        if (serviceName == null || serviceName.isBlank()) {
+            throw new IllegalArgumentException("Service name is required to issue service JWT");
+        }
+        Instant now = clock.instant();
+        Instant expiresAt = now.plus(accessExpiration);
+        return encodeToken(serviceName.trim(), GymRole.SERVICE, TokenType.ACCESS, now, expiresAt);
+    }
+
     @Transactional(readOnly = true)
     public DecodedToken validateAccessToken(String rawToken) {
         DecodedToken decoded = decodeAndVerifySignature(rawToken);

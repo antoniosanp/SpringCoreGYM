@@ -161,6 +161,20 @@ class JwtServiceTest {
         assertThrows(AuthenticationException.class, () -> jwtService.rotateRefreshToken(rotatedPair.refreshToken()));
     }
 
+    @Test
+    void issueServiceToken_shouldCreateValidAccessTokenWithServiceRole() {
+        assertThrows(IllegalArgumentException.class, () -> jwtService.issueServiceToken(" "));
+        assertThrows(IllegalArgumentException.class, () -> jwtService.issueServiceToken(null));
+
+        String token = jwtService.issueServiceToken("  gym-crm-service  ");
+        DecodedToken decoded = jwtService.decodeAndVerifySignature(token);
+
+        assertEquals("gym-crm-service", decoded.username());
+        assertEquals(GymRole.SERVICE, decoded.role());
+        assertEquals(TokenType.ACCESS, decoded.tokenType());
+        assertEquals(START_INSTANT.plusMillis(ACCESS_TTL_MS), decoded.expiresAt());
+    }
+
     private static final class MutableClock extends Clock {
         private Instant current;
 

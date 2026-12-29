@@ -6,7 +6,7 @@
 docker compose up -d
 ```
 
-Migrations (`V1__init_schema.sql`, `V2__create_revoked_tokens.sql`) are applied by Flyway on startup. To reset local volumes:
+Migrations for `gym-crm-service` (`V1__init_schema.sql`, `V2__create_revoked_tokens.sql`) and `trainer-workload-service` (`V1__init_workload_schema.sql`) are applied by Flyway on startup. Local Docker databases created on first init are `gym_crm_dev`, `gym_crm_test`, `workload_dev`, `workload_test`, and `workload_prod`. To reset local volumes:
 
 ```bash
 docker compose down -v && docker compose up -d
@@ -14,7 +14,7 @@ docker compose down -v && docker compose up -d
 
 ## 2. Environment Variables (`.env`)
 
-- **Database & Flyway:** `DEV_DB_*`, `TEST_DB_*`, `PROD_DB_*`, `PROD_FLYWAY_URL`, `FLYWAY_ENABLED`, `FLYWAY_BASELINE_ON_MIGRATE`, `FLYWAY_BASELINE_VERSION`.
+- **Database & Flyway:** `DEV_DB_*`, `TEST_DB_*`, `PROD_DB_*`, `PROD_FLYWAY_URL`, `WORKLOAD_DEV_*`, `WORKLOAD_TEST_*`, `WORKLOAD_PROD_*`, `FLYWAY_ENABLED`, `FLYWAY_BASELINE_ON_MIGRATE`, `FLYWAY_BASELINE_VERSION`.
 - **JWT & Blacklist:** `JWT_SECRET`, `JWT_ACCESS_EXPIRATION_MS`, `JWT_REFRESH_EXPIRATION_MS`, `BLACKLIST_CLEANUP_CRON`.
 - **Brute force:** `BRUTE_FORCE_MAX_ATTEMPTS`, `BRUTE_FORCE_LOCK_DURATION_MINUTES`, `BRUTE_FORCE_MAX_TRACKED_USERS`.
 - **CORS:** `CORS_ALLOWED_ORIGINS`, `CORS_ALLOWED_METHODS`, `CORS_ALLOWED_HEADERS`, `CORS_EXPOSED_HEADERS`, `CORS_ALLOW_CREDENTIALS`, `CORS_MAX_AGE_SECONDS`.
@@ -24,7 +24,7 @@ docker compose down -v && docker compose up -d
 This repository contains three independent Maven services:
 
 - **`eureka-server/`** — Service Discovery (`http://localhost:8761`)
-- **`trainer-workload-service/`** — Trainer monthly workload microservice with H2 in-memory DB (`http://localhost:8081`)
+- **`trainer-workload-service/`** — Trainer monthly workload microservice with local PostgreSQL and Flyway (`http://localhost:8081`)
 - **`gym-crm-service/`** — Main Gym CRM REST API (`http://localhost:8080`)
 
 Additional environment variables (optional defaults exist):
@@ -32,6 +32,7 @@ Additional environment variables (optional defaults exist):
 - `EUREKA_PORT` (default `8761`)
 - `EUREKA_URL` (default `http://localhost:8761/eureka/`)
 - `WORKLOAD_SERVICE_PORT` (default `8081`)
+- `WORKLOAD_SPRING_PROFILES_ACTIVE` (optional override for `trainer-workload-service`; falls back to `SPRING_PROFILES_ACTIVE` and then `dev`)
 - `JWT_SECRET` (shared HS256 secret, minimum 32 bytes)
 
 Start services in order:
@@ -45,6 +46,16 @@ mvn -f trainer-workload-service/pom.xml spring-boot:run
 
 # 3. Main Gym CRM Service
 mvn -f gym-crm-service/pom.xml spring-boot:run
+```
+
+To run with an explicit profile:
+
+```bash
+SPRING_PROFILES_ACTIVE=dev mvn -f trainer-workload-service/pom.xml spring-boot:run
+SPRING_PROFILES_ACTIVE=dev mvn -f gym-crm-service/pom.xml spring-boot:run
+
+# Override profile only for trainer-workload-service (dev, test, or prod)
+WORKLOAD_SPRING_PROFILES_ACTIVE=prod mvn -f trainer-workload-service/pom.xml spring-boot:run
 ```
 
 ## 4. Run Tests

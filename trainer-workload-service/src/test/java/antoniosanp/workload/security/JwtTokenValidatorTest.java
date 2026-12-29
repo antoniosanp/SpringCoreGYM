@@ -64,8 +64,32 @@ class JwtTokenValidatorTest {
     }
 
     @Test
-    void constructor_shortSecret_throwsException() {
+    void constructor_shortOrBlankSecret_throwsException() {
         assertThrows(IllegalArgumentException.class, () -> new JwtTokenValidator("too-short"));
+        assertThrows(IllegalArgumentException.class, () -> new JwtTokenValidator("   "));
+        assertThrows(IllegalArgumentException.class, () -> new JwtTokenValidator(null));
+    }
+
+    @Test
+    void validate_blankOrMalformedToken_throwsException() {
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(null));
+        assertThrows(IllegalArgumentException.class, () -> validator.validate("  "));
+        assertThrows(IllegalArgumentException.class, () -> validator.validate("not-a-jwt"));
+    }
+
+    @Test
+    void validate_missingClaims_throwsException() {
+        Instant expiresAt = Instant.now().plusSeconds(300);
+        JwsHeader header = JwsHeader.with(MacAlgorithm.HS256).build();
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .subject("gym-crm-service")
+                .issuedAt(expiresAt.minusSeconds(60))
+                .expiresAt(expiresAt)
+                .claim("token_type", "ACCESS")
+                .build();
+        String token = encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+
+        assertThrows(IllegalArgumentException.class, () -> validator.validate(token));
     }
 
     private String sign(String subject, String tokenType, String role, Instant expiresAt) {

@@ -3,6 +3,7 @@ package antoniosanp.workload.controller;
 import antoniosanp.workload.dto.MonthSummaryResponse;
 import antoniosanp.workload.dto.TrainerWorkloadSummaryResponse;
 import antoniosanp.workload.dto.YearSummaryResponse;
+import antoniosanp.workload.exception.ResourceNotFoundException;
 import antoniosanp.workload.security.JwtTokenValidator;
 import antoniosanp.workload.security.RestAccessDeniedHandler;
 import antoniosanp.workload.security.RestAuthenticationEntryPoint;
@@ -132,6 +133,56 @@ class WorkloadControllerTest {
         mockMvc.perform(get("/api/v1/workloads/John.Doe")
                         .header("Authorization", "Bearer trainee-token"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void updateWorkload_withInvalidPayload_returnsBadRequest() throws Exception {
+        when(jwtTokenValidator.validate("svc-token"))
+                .thenReturn(new JwtTokenValidator.DecodedPrincipal("gym-crm-service", "SERVICE"));
+
+        mockMvc.perform(post("/api/v1/workloads")
+                        .header("Authorization", "Bearer svc-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors").exists());
+    }
+
+    @Test
+    void updateWorkload_withMalformedJson_returnsBadRequest() throws Exception {
+        when(jwtTokenValidator.validate("svc-token"))
+                .thenReturn(new JwtTokenValidator.DecodedPrincipal("gym-crm-service", "SERVICE"));
+
+        mockMvc.perform(post("/api/v1/workloads")
+                        .header("Authorization", "Bearer svc-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{invalid"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void getSummary_withInvalidMonth_returnsBadRequest() throws Exception {
+        when(jwtTokenValidator.validate("svc-token"))
+                .thenReturn(new JwtTokenValidator.DecodedPrincipal("gym-crm-service", "SERVICE"));
+
+        mockMvc.perform(get("/api/v1/workloads/John.Doe")
+                        .header("Authorization", "Bearer svc-token")
+                        .param("month", "13"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.month").exists());
+    }
+
+    @Test
+    void getSummary_whenTrainerMissing_returnsNotFound() throws Exception {
+        when(jwtTokenValidator.validate("svc-token"))
+                .thenReturn(new JwtTokenValidator.DecodedPrincipal("gym-crm-service", "SERVICE"));
+        when(workloadService.getSummary("Unknown", null, null))
+                .thenThrow(new ResourceNotFoundException("Trainer workload not found: Unknown"));
+
+        mockMvc.perform(get("/api/v1/workloads/Unknown")
+                        .header("Authorization", "Bearer svc-token"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Trainer workload not found: Unknown"));
     }
 
     private TrainerWorkloadSummaryResponse sampleSummary() {

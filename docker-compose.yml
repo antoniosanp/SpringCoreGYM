@@ -39,6 +39,9 @@ configs:
   postgres_test_db_sql:
     content: |
       CREATE DATABASE gym_crm_test;
+      CREATE DATABASE workload_dev;
+      CREATE DATABASE workload_test;
+      CREATE DATABASE workload_prod;
   prometheus_config:
     content: |
       global:

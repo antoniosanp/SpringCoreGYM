@@ -12,8 +12,10 @@ services:
     volumes:
       - gym_pgdata:/var/lib/postgresql/data
     configs:
-      - source: postgres_test_db_sql
-        target: /docker-entrypoint-initdb.d/01-init-test-db.sql
+      - source: postgres_crm_test_db_sql
+        target: /docker-entrypoint-initdb.d/01-init-crm-test-db.sql
+      - source: postgres_workload_dbs_sql
+        target: /docker-entrypoint-initdb.d/02-init-workload-dbs.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
@@ -36,9 +38,11 @@ services:
       - gym_promdata:/prometheus
 
 configs:
-  postgres_test_db_sql:
+  postgres_crm_test_db_sql:
     content: |
       CREATE DATABASE gym_crm_test;
+  postgres_workload_dbs_sql:
+    content: |
       CREATE DATABASE workload_dev;
       CREATE DATABASE workload_test;
       CREATE DATABASE workload_prod;

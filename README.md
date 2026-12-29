@@ -48,6 +48,16 @@ mvn -f trainer-workload-service/pom.xml spring-boot:run
 mvn -f gym-crm-service/pom.xml spring-boot:run
 ```
 
+To run with an explicit profile:
+
+```bash
+SPRING_PROFILES_ACTIVE=dev mvn -f trainer-workload-service/pom.xml spring-boot:run
+SPRING_PROFILES_ACTIVE=dev mvn -f gym-crm-service/pom.xml spring-boot:run
+
+# Override profile only for trainer-workload-service (dev, test, or prod)
+WORKLOAD_SPRING_PROFILES_ACTIVE=prod mvn -f trainer-workload-service/pom.xml spring-boot:run
+```
+
 ## 4. Run Tests
 
 ```bash
